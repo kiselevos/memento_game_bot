@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kiselevos/memento_game_bot/internal/bot/middleware"
+	"github.com/kiselevos/memento_game_bot/internal/chatlang"
 	"github.com/kiselevos/memento_game_bot/internal/config"
 	"github.com/kiselevos/memento_game_bot/internal/db"
 	"github.com/kiselevos/memento_game_bot/internal/feedback"
@@ -48,6 +49,7 @@ func main() {
 	sessionRepo := repositories.NewSessionRepo(database)
 	taskRepo := repositories.NewTaskRepo(database)
 	feedbackRepo := repositories.NewFeedbackRepo(database)
+	chatRepo := repositories.NewChatRepo(database)
 
 	rec := repositories.NewRecorder(userRepo, taskRepo, sessionRepo)
 	tasks := repositories.NewTaskStore(taskRepo)
@@ -90,9 +92,12 @@ func main() {
 
 	gm := game.NewGameManager(ctx, rec, tasks)
 	fm := feedback.NewFeedbackManager(conf.Bot.FeedbackTTL)
+	langs := chatlang.New(chatRepo)
 
-	h := handlers.NewHandlers(b, fm, feedbackRepo, conf.Admin.AdminsID, botInfo, gm)
+	h := handlers.NewHandlers(b, fm, feedbackRepo, conf.Admin.AdminsID, botInfo, gm, langs)
 	h.RegisterAll()
+
+	handlers.SetupBotProfile(b)
 
 	log.Info("application starting")
 

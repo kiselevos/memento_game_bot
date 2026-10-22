@@ -16,6 +16,6 @@ func NewTaskStore(tr *TaskRepo) *TaskStore {
 	}
 }
 
-func (ts *TaskStore) GetActiveTaskList(ctx context.Context, category *string) ([]models.Task, error) {
-	return ts.taskRepo.GetActiveTaskList(ctx, category)
+func (ts *TaskStore) GetActiveTaskList(ctx context.Context, lang string, category *string) ([]models.Task, error) {
+	return ts.taskRepo.GetActiveTaskList(ctx, lang, category)
 }

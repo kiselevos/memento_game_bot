@@ -33,7 +33,8 @@ This is a pet project that runs in production. It focuses on clean layering, exp
 - **Finite state machine** for the round lifecycle: `waiting → round_start → voting → waiting`. Invalid commands, such as voting before a round has started, are rejected at the domain level.
 - **Layered architecture:** `handlers` (Telegram transport) → `game` (domain logic and in-memory state) → `repositories` (PostgreSQL). The domain defines the interfaces it needs (`StatsRecorder`, `TaskStore`) and repositories implement them. Tests use fakes in their place.
 - **Graceful degradation.** Stats writes are best-effort and never break the game. If the DB is unavailable, tasks load from a local JSON fallback and the admin gets an alert.
-- **Host role.** The player who starts a game becomes its host. Only the host can start rounds, open or close voting and end the game.
+- **Host role.** The player who starts a game becomes its host. Only the host can start rounds, open or close voting and end the game. The host or a chat admin can restart a game, so friends aren't stuck if the host disappears.
+- **Two languages (RU/EN), chosen per chat.** One group can play in Russian and another in English. On first contact the bot guesses from the sender's Telegram language and shows language buttons, `/language` switches it later. The choice is stored in the `chats` table, and tasks are stored per language.
 - **Anonymous voting.** The bot deletes each submitted photo from the chat. It later re-posts all photos in random order by Telegram `file_id`. Photos are never downloaded or stored.
 - **Graceful shutdown** on `SIGINT`/`SIGTERM`, a DB connection retry loop, and a poller middleware that drops updates older than N seconds after downtime.
 
@@ -46,7 +47,7 @@ stateDiagram-v2
     round_start --> round_start: /newround (change task)
     round_start --> voting: /vote
     voting --> waiting: /finishvote
-    voting --> round_start: /newround
+    voting --> round_start: /newround (auto-finishes voting)
 ```
 
 1. Add the bot to a group and **make it an admin**. It needs admin rights to see and delete players' photos.
@@ -67,6 +68,7 @@ stateDiagram-v2
 | `/finishvote` | group         | host       | Finish voting and show round results                    |
 | `/score`      | group         | anyone     | Current game score                                      |
 | `/endgame`    | group         | host       | End the game and show the final score                   |
+| `/language`   | anywhere      | anyone; during a game: host or chat admin | Choose the chat language (RU/EN) |
 | `/feedback`   | anywhere      | anyone     | Send feedback (handled in the private chat)             |
 
 ## Getting started
@@ -160,16 +162,18 @@ go test ./internal/repositories/...   # SQL against a real PostgreSQL in a conta
 ```
 memento_game_bot/
 ├── cmd/main.go                 # entry point: config, DI wiring, graceful shutdown
-├── assets/
-│   ├── messages.go             # all user-facing texts
-│   └── tasks.json              # fallback task list (used when the DB is unavailable)
+├── assets/                     # fallback task lists per language, embedded into the binary
+│   ├── tasks.ru.json
+│   └── tasks.en.json
 ├── internal/
 │   ├── config/                 # env-based configuration
 │   ├── db/                     # PostgreSQL connection with retries
 │   ├── bot/                    # rendering helpers
-│   │   └── middleware/         # OnlyHost, GroupOnly/PrivateOnly, bot admin check, old-update filter
+│   │   └── middleware/         # OnlyHost, PrivateOnly, admin checks, old-update filter
 │   ├── botinterface/           # interface over *telebot.Bot (for testability)
-│   ├── handlers/               # Telegram handlers: game, round, photo, vote, score, feedback
+│   ├── handlers/               # Telegram handlers: game, round, photo, vote, score, feedback, language
+│   ├── i18n/                   # all user-facing texts (ru.go, en.go) and language detection
+│   ├── chatlang/               # per-chat language with in-memory cache
 │   ├── game/                   # domain: GameManager, chat actors, GameSession, FSM + tests
 │   ├── repositories/           # SQL repositories and stats Recorder + testcontainers tests
 │   ├── feedback/               # per-user feedback waiting state with TTL

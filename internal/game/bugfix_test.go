@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/kiselevos/memento_game_bot/internal/i18n"
 	"github.com/kiselevos/memento_game_bot/internal/models"
 )
 
@@ -15,10 +16,10 @@ func TestGameManager_StartNewGameSession_RejectsExisting(t *testing.T) {
 	gm := NewGameManager(context.Background(), stats, &itTasks{tasks: []models.Task{{ID: 1, Text: "T"}}})
 
 	host := User{ID: 1, FirstName: "Host"}
-	if _, err := gm.StartNewGameSession(10, host); err != nil {
+	if _, err := gm.StartNewGameSession(10, host, i18n.RU); err != nil {
 		t.Fatalf("first start error: %v", err)
 	}
-	if _, err := gm.StartNewGameSession(10, User{ID: 2}); !errors.Is(err, ErrSessionExists) {
+	if _, err := gm.StartNewGameSession(10, User{ID: 2}, i18n.RU); !errors.Is(err, ErrSessionExists) {
 		t.Fatalf("second start: want ErrSessionExists, got %v", err)
 	}
 	if got := atomic.LoadInt64(&stats.createSessionCalls); got != 1 {
@@ -37,7 +38,7 @@ func TestGameManager_StartNewGameSession_ConcurrentCreatesOne(t *testing.T) {
 	for i := 0; i < N; i++ {
 		go func(id int64) {
 			defer wg.Done()
-			if _, err := gm.StartNewGameSession(10, User{ID: id}); err == nil {
+			if _, err := gm.StartNewGameSession(10, User{ID: id}, i18n.RU); err == nil {
 				atomic.AddInt64(&ok, 1)
 			}
 		}(int64(i + 1))
@@ -57,18 +58,18 @@ func TestGameManager_RestartGameSession_OnlyHost(t *testing.T) {
 	gm := NewGameManager(context.Background(), stats, &itTasks{tasks: []models.Task{{ID: 1, Text: "T"}}})
 
 	host := User{ID: 1, FirstName: "Host"}
-	if _, err := gm.StartNewGameSession(10, host); err != nil {
+	if _, err := gm.StartNewGameSession(10, host, i18n.RU); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
 
-	if _, err := gm.RestartGameSession(10, User{ID: 2}, false); !errors.Is(err, ErrOnlyHost) {
+	if _, err := gm.RestartGameSession(10, User{ID: 2}, i18n.RU, false); !errors.Is(err, ErrOnlyHost) {
 		t.Fatalf("restart by non-host: want ErrOnlyHost, got %v", err)
 	}
 	if got := atomic.LoadInt64(&stats.finishCalls); got != 0 {
 		t.Fatalf("FinishSessionRecord calls=%d, want 0", got)
 	}
 
-	if _, err := gm.RestartGameSession(10, host, false); err != nil {
+	if _, err := gm.RestartGameSession(10, host, i18n.RU, false); err != nil {
 		t.Fatalf("restart by host error: %v", err)
 	}
 	if got := atomic.LoadInt64(&stats.finishCalls); got != 1 {
@@ -83,7 +84,7 @@ func TestGameManager_StartNewRound_DuringVoteRejected(t *testing.T) {
 	gm := NewGameManager(context.Background(), &itStats{createSessionID: 1}, &itTasks{tasks: []models.Task{{ID: 1, Text: "T1"}, {ID: 2, Text: "T2"}}})
 
 	host := User{ID: 1, FirstName: "Host"}
-	if _, err := gm.StartNewGameSession(10, host); err != nil {
+	if _, err := gm.StartNewGameSession(10, host, i18n.RU); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
 	if _, _, err := gm.StartNewRound(10, host.ID); err != nil {
@@ -141,12 +142,12 @@ func TestGameManager_RestartGameSession_ChatAdminBecomesHost(t *testing.T) {
 	stats := &itStats{createSessionID: 5}
 	gm := NewGameManager(context.Background(), stats, &itTasks{tasks: []models.Task{{ID: 1, Text: "T"}}})
 
-	if _, err := gm.StartNewGameSession(10, User{ID: 1, FirstName: "Host"}); err != nil {
+	if _, err := gm.StartNewGameSession(10, User{ID: 1, FirstName: "Host"}, i18n.RU); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
 
 	admin := User{ID: 2, FirstName: "Admin"}
-	if _, err := gm.RestartGameSession(10, admin, true); err != nil {
+	if _, err := gm.RestartGameSession(10, admin, i18n.RU, true); err != nil {
 		t.Fatalf("restart by chat admin error: %v", err)
 	}
 	if got := atomic.LoadInt64(&stats.finishCalls); got != 1 {
@@ -167,7 +168,7 @@ func TestGameManager_FinishVotingIfActive(t *testing.T) {
 
 	host := User{ID: 1, FirstName: "Host"}
 	p2 := User{ID: 2, FirstName: "Alice"}
-	if _, err := gm.StartNewGameSession(10, host); err != nil {
+	if _, err := gm.StartNewGameSession(10, host, i18n.RU); err != nil {
 		t.Fatalf("start error: %v", err)
 	}
 	if _, _, err := gm.StartNewRound(10, host.ID); err != nil {

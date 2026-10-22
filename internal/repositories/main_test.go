@@ -137,7 +137,8 @@ func cleanDB(t *testing.T) {
 			feedback,
 			sessions,
 			users,
-			tasks
+			tasks,
+			chats
 		RESTART IDENTITY CASCADE;
 	`)
 	if err != nil {

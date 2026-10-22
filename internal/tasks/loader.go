@@ -4,15 +4,22 @@ import (
 	"encoding/json"
 	"math/rand"
 
-	messages "github.com/kiselevos/memento_game_bot/assets"
+	"github.com/kiselevos/memento_game_bot/assets"
+	"github.com/kiselevos/memento_game_bot/internal/i18n"
 	"github.com/kiselevos/memento_game_bot/internal/models"
 )
 
-func LoadTasksFromFile() ([]models.Task, error) {
+// LoadTasksFromFile - запасные задания на нужном языке
+func LoadTasksFromFile(lang i18n.Lang) ([]models.Task, error) {
+
+	data := assets.TasksEN
+	if lang == i18n.RU {
+		data = assets.TasksRU
+	}
 
 	var tasks []models.Task
 
-	err := json.Unmarshal(messages.TasksJSON, &tasks)
+	err := json.Unmarshal(data, &tasks)
 	if err != nil {
 		return nil, err
 	}

@@ -5,7 +5,7 @@ import (
 	"math/rand"
 	"sort"
 
-	messages "github.com/kiselevos/memento_game_bot/assets"
+	"github.com/kiselevos/memento_game_bot/internal/i18n"
 	"github.com/kiselevos/memento_game_bot/internal/models"
 )
 
@@ -20,6 +20,8 @@ type GameSession struct {
 	UserNames   map[int64]string //Список участников партии
 	CountRounds int              // Сыгранные раунды
 	Tasks       []models.Task    // Задания для данной игры
+	Lang        i18n.Lang        // Язык заданий этой игры
+	IntroMsgID  int              // Сообщение «Новая игра начата» - для замены при смене языка
 
 	// Обнуляющиеся при новом раунде
 
@@ -32,9 +34,18 @@ type GameSession struct {
 	SystemMsgIDs     []int            // Слайс для хранения msgID для удаления системных сообщений
 }
 
-var (
-	ErrNoPhotosToVote = fmt.Errorf("нет фото для голосования")
-	ErrFSMState       = fmt.Errorf("ошибка перехода FSM")
+var ErrNoPhotosToVote = fmt.Errorf("game: no photos to vote")
+
+// VoteOutcome - исход голосования, текст по нему выбирают хендлеры
+type VoteOutcome int
+
+const (
+	VoteAccepted VoteOutcome = iota
+	VoteNotActive
+	VoteAlready
+	VoteForSelf
+	VoteNoSession
+	VoteFailed
 )
 
 type PlayerScore struct {
@@ -48,12 +59,9 @@ func (s *GameSession) IsHost(userID int64) bool {
 	return s.Host.ID == userID
 }
 
-// GetUserName - возвращает имя или ник пользователя
+// GetUserName - возвращает имя или ник пользователя. Пустая строка, если имени нет.
 func (s *GameSession) GetUserName(userID int64) string {
-	if name, ok := s.UserNames[userID]; ok {
-		return name
-	}
-	return messages.UnknownPerson
+	return s.UserNames[userID]
 }
 
 func (s *GameSession) TotalScore() []PlayerScore {
@@ -176,29 +184,29 @@ func (s *GameSession) StartVoting() ([]VotePhoto, error) {
 	return items, nil
 }
 
-func (s *GameSession) RegisterVote(voter *User, photoNum int) (bool, string, error) {
+func (s *GameSession) RegisterVote(voter *User, photoNum int) (VoteOutcome, error) {
 
 	if s.FSM.Current() != VoteState {
-		return false, messages.VotedNotActive, nil
+		return VoteNotActive, nil
 	}
 
 	if _, voted := s.Votes[voter.ID]; voted {
-		return false, messages.VotedAlready, nil
+		return VoteAlready, nil
 	}
 
 	targetUserID, ok := s.IndexPhotoToUser[photoNum]
 	if !ok {
-		return false, messages.ErrorMessagesForUser, fmt.Errorf("unknown photo num")
+		return VoteFailed, fmt.Errorf("unknown photo num")
 	}
 
 	if targetUserID == voter.ID {
-		return false, messages.VotedForSelf, nil
+		return VoteForSelf, nil
 	}
 
 	s.Votes[voter.ID] = targetUserID
 	s.Score[targetUserID]++
 
-	return true, fmt.Sprintf("%s проголосовал(а)", s.GetUserName(voter.ID)), nil
+	return VoteAccepted, nil
 }
 
 func (s *GameSession) FinishVoting() error {

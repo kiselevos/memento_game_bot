@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/kiselevos/memento_game_bot/internal/i18n"
 	"github.com/kiselevos/memento_game_bot/internal/models"
 )
 
@@ -67,7 +68,7 @@ type fakeTaskStore struct {
 	err   error
 }
 
-func (ts *fakeTaskStore) GetActiveTaskList(ctx context.Context, category *string) ([]models.Task, error) {
+func (ts *fakeTaskStore) GetActiveTaskList(ctx context.Context, lang string, category *string) ([]models.Task, error) {
 	if ts.err != nil {
 		return nil, ts.err
 	}
@@ -80,7 +81,7 @@ func (ts *fakeTaskStore) GetActiveTaskList(ctx context.Context, category *string
 
 func mustStartSession(t *testing.T, gm *GameManager, chatID int64, host User) {
 	t.Helper()
-	_, err := gm.StartNewGameSession(chatID, host)
+	_, err := gm.StartNewGameSession(chatID, host, i18n.RU)
 	if err != nil {
 		t.Fatalf("StartNewGameSession() error: %v", err)
 	}
@@ -161,7 +162,7 @@ func TestGameManager_StartNewGameSession_CreatesSessionAndHostName(t *testing.T)
 	gm := NewGameManager(context.Background(), stats, ts)
 
 	host := User{ID: 10, FirstName: "Victoria", Username: "vic"}
-	fallbackUsed, err := gm.StartNewGameSession(999, host)
+	fallbackUsed, err := gm.StartNewGameSession(999, host, i18n.RU)
 	if err != nil {
 		t.Fatalf("StartNewGameSession() error: %v", err)
 	}
@@ -294,8 +295,8 @@ func TestGameManager_RegisterVote_NoSession_ReturnsCallbackErrorResult(t *testin
 	if res == nil {
 		t.Fatalf("expected non-nil VoteResult")
 	}
-	if !res.IsCallback || !res.IsError {
-		t.Fatalf("expected callback+error result, got %+v", *res)
+	if res.Outcome != VoteNoSession {
+		t.Fatalf("expected VoteNoSession, got %+v", *res)
 	}
 }
 

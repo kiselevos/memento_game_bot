@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/kiselevos/memento_game_bot/internal/i18n"
 	"github.com/kiselevos/memento_game_bot/internal/models"
 )
 
@@ -42,7 +43,7 @@ type itTasks struct {
 	err   error
 }
 
-func (ts *itTasks) GetActiveTaskList(ctx context.Context, category *string) ([]models.Task, error) {
+func (ts *itTasks) GetActiveTaskList(ctx context.Context, lang string, category *string) ([]models.Task, error) {
 	if ts.err != nil {
 		return nil, ts.err
 	}
@@ -67,7 +68,7 @@ func TestIntegration_FullGameFlow_2Players(t *testing.T) {
 	p2 := User{ID: 2, FirstName: "Alice"}
 
 	// 1) start session
-	fallbackUsed, err := gm.StartNewGameSession(chatID, host)
+	fallbackUsed, err := gm.StartNewGameSession(chatID, host, i18n.RU)
 	if err != nil {
 		t.Fatalf("StartNewGameSession error: %v", err)
 	}
@@ -142,7 +143,7 @@ func TestIntegration_FullGameFlow_2Players(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RegisterVote host error: %v", err)
 	}
-	if res.IsError || res.IsCallback {
+	if res.Outcome != VoteAccepted || res.VoterName != "Host" {
 		t.Fatalf("unexpected VoteResult for host: %+v", *res)
 	}
 
@@ -150,17 +151,17 @@ func TestIntegration_FullGameFlow_2Players(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RegisterVote p2 error: %v", err)
 	}
-	if res.IsError || res.IsCallback {
+	if res.Outcome != VoteAccepted {
 		t.Fatalf("unexpected VoteResult for p2: %+v", *res)
 	}
 
-	// 5.1) duplicate vote should be callback message, no error
+	// 5.1) duplicate vote should be rejected, no error
 	res, err = gm.RegisterVote(chatID, &p2, numHost)
 	if err != nil {
 		t.Fatalf("RegisterVote duplicate err: %v", err)
 	}
-	if !res.IsCallback || res.IsError {
-		t.Fatalf("expected callback=true error=false on duplicate vote, got %+v", *res)
+	if res.Outcome != VoteAlready {
+		t.Fatalf("expected VoteAlready on duplicate vote, got %+v", *res)
 	}
 
 	// 6) finish voting (goes to WaitingState + increments CountRounds) and returns round scores
@@ -207,8 +208,8 @@ func TestIntegration_VotingGuard_NoSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected err=nil, got %v", err)
 	}
-	if res == nil || !res.IsCallback || !res.IsError {
-		t.Fatalf("expected callback+error result on ErrNoSession, got %#v", res)
+	if res == nil || res.Outcome != VoteNoSession {
+		t.Fatalf("expected VoteNoSession, got %#v", res)
 	}
 }
 
@@ -217,7 +218,7 @@ func TestIntegration_SubmitPhoto_WrongState(t *testing.T) {
 	chatID := int64(2002)
 
 	gm := NewGameManager(context.Background(), &itStats{createSessionID: 1}, &itTasks{tasks: []models.Task{{ID: 1, Text: "T"}}})
-	_, err := gm.StartNewGameSession(chatID, User{ID: 1, FirstName: "Host"})
+	_, err := gm.StartNewGameSession(chatID, User{ID: 1, FirstName: "Host"}, i18n.RU)
 	if err != nil {
 		t.Fatalf("StartNewGameSession error: %v", err)
 	}

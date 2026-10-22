@@ -5,7 +5,6 @@ import (
 	"math/rand"
 	"testing"
 
-	messages "github.com/kiselevos/memento_game_bot/assets"
 	"github.com/kiselevos/memento_game_bot/internal/models"
 )
 
@@ -47,8 +46,8 @@ func TestGameSession_IsHost(t *testing.T) {
 func TestGameSession_GetUserName_Default(t *testing.T) {
 	s := newTestSession(nil)
 
-	if got := s.GetUserName(999); got != messages.UnknownPerson {
-		t.Fatalf("GetUserName()=%q, want %q", got, messages.UnknownPerson)
+	if got := s.GetUserName(999); got != "" {
+		t.Fatalf("GetUserName()=%q, want empty", got)
 	}
 }
 
@@ -254,15 +253,12 @@ func TestGameSession_RegisterVote_WrongState(t *testing.T) {
 	s := newTestSession(nil)
 	s.FSM.ForceState(RoundStartState) // не VoteState
 
-	ok, msg, err := s.RegisterVote(&User{ID: 10, FirstName: "A"}, 1)
+	outcome, err := s.RegisterVote(&User{ID: 10, FirstName: "A"}, 1)
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
-	if ok {
-		t.Fatalf("expected ok=false")
-	}
-	if msg != messages.VotedNotActive {
-		t.Fatalf("msg=%q, want %q", msg, messages.VotedNotActive)
+	if outcome != VoteNotActive {
+		t.Fatalf("outcome=%v, want VoteNotActive", outcome)
 	}
 }
 
@@ -271,15 +267,12 @@ func TestGameSession_RegisterVote_AlreadyVoted(t *testing.T) {
 	s.FSM.ForceState(VoteState)
 	s.Votes[10] = 20 // уже голосовал
 
-	ok, msg, err := s.RegisterVote(&User{ID: 10, FirstName: "A"}, 1)
+	outcome, err := s.RegisterVote(&User{ID: 10, FirstName: "A"}, 1)
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
-	if ok {
-		t.Fatalf("expected ok=false")
-	}
-	if msg != messages.VotedAlready {
-		t.Fatalf("msg=%q, want %q", msg, messages.VotedAlready)
+	if outcome != VoteAlready {
+		t.Fatalf("outcome=%v, want VoteAlready", outcome)
 	}
 }
 
@@ -288,15 +281,12 @@ func TestGameSession_RegisterVote_UnknownPhotoNum_ReturnsError(t *testing.T) {
 	s.FSM.ForceState(VoteState)
 	// IndexPhotoToUser пуст
 
-	ok, msg, err := s.RegisterVote(&User{ID: 10, FirstName: "A"}, 99)
+	outcome, err := s.RegisterVote(&User{ID: 10, FirstName: "A"}, 99)
 	if err == nil {
 		t.Fatalf("expected error, got nil")
 	}
-	if ok {
-		t.Fatalf("expected ok=false")
-	}
-	if msg != messages.ErrorMessagesForUser {
-		t.Fatalf("msg=%q, want %q", msg, messages.ErrorMessagesForUser)
+	if outcome != VoteFailed {
+		t.Fatalf("outcome=%v, want VoteFailed", outcome)
 	}
 }
 
@@ -305,19 +295,16 @@ func TestGameSession_RegisterVote_VoteForSelf(t *testing.T) {
 	s.FSM.ForceState(VoteState)
 	s.IndexPhotoToUser[1] = 10 // фото принадлежит голосующему
 
-	ok, msg, err := s.RegisterVote(&User{ID: 10, FirstName: "A"}, 1)
+	outcome, err := s.RegisterVote(&User{ID: 10, FirstName: "A"}, 1)
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
-	if ok {
-		t.Fatalf("expected ok=false")
-	}
-	if msg != messages.VotedForSelf {
-		t.Fatalf("msg=%q, want %q", msg, messages.VotedForSelf)
+	if outcome != VoteForSelf {
+		t.Fatalf("outcome=%v, want VoteForSelf", outcome)
 	}
 }
 
-func TestGameSession_RegisterVote_Accepts_IncrementsScore_StoresVote_AddsVoterName(t *testing.T) {
+func TestGameSession_RegisterVote_Accepts_IncrementsScore_StoresVote(t *testing.T) {
 	s := newTestSession(nil)
 	s.FSM.ForceState(VoteState)
 
@@ -326,19 +313,13 @@ func TestGameSession_RegisterVote_Accepts_IncrementsScore_StoresVote_AddsVoterNa
 	s.IndexPhotoToUser[1] = 20
 
 	voter := &User{ID: 10, FirstName: "Voter"}
-	if _, ok := s.UserNames[voter.ID]; ok {
-		t.Fatalf("precondition failed: voter already in UserNames")
-	}
 
-	ok, msg, err := s.RegisterVote(voter, 1)
+	outcome, err := s.RegisterVote(voter, 1)
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
-	if !ok {
-		t.Fatalf("expected ok=true")
-	}
-	if msg == "" {
-		t.Fatalf("expected non-empty message")
+	if outcome != VoteAccepted {
+		t.Fatalf("outcome=%v, want VoteAccepted", outcome)
 	}
 
 	// голос записался

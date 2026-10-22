@@ -17,9 +17,9 @@ func NewTaskRepo(db *db.Db) *TaskRepo {
 	return &TaskRepo{db: db.DB}
 }
 
-func (repo *TaskRepo) GetActiveTaskList(ctx context.Context, category *string) ([]models.Task, error) {
+func (repo *TaskRepo) GetActiveTaskList(ctx context.Context, lang string, category *string) ([]models.Task, error) {
 
-	const base = `SELECT id, text FROM tasks WHERE is_active = TRUE`
+	const base = `SELECT id, text FROM tasks WHERE is_active = TRUE AND lang = $1`
 
 	var (
 		rows *sql.Rows
@@ -28,9 +28,9 @@ func (repo *TaskRepo) GetActiveTaskList(ctx context.Context, category *string) (
 	)
 
 	if category != nil && *category != "" {
-		rows, err = repo.db.QueryContext(ctx, base+` AND category = $1 ORDER BY id`, *category)
+		rows, err = repo.db.QueryContext(ctx, base+` AND category = $2 ORDER BY id`, lang, *category)
 	} else {
-		rows, err = repo.db.QueryContext(ctx, base+` ORDER BY id`)
+		rows, err = repo.db.QueryContext(ctx, base+` ORDER BY id`, lang)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("tasks list active: %w", err)

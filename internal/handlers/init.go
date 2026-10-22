@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"github.com/kiselevos/memento_game_bot/internal/botinterface"
+	"github.com/kiselevos/memento_game_bot/internal/chatlang"
 	"github.com/kiselevos/memento_game_bot/internal/feedback"
 	"github.com/kiselevos/memento_game_bot/internal/game"
 	"github.com/kiselevos/memento_game_bot/internal/repositories"
@@ -16,6 +17,7 @@ type Handlers struct {
 	Feedback *FeedbackHandlers
 	Round    *RoundHandlers
 	Photo    *PhotoHandlers
+	Language *LanguageHandlers
 }
 
 func NewHandlers(
@@ -25,25 +27,23 @@ func NewHandlers(
 	adminsID []int64,
 	botInfo *telebot.User,
 	gm *game.GameManager,
+	langs *chatlang.Service,
 ) *Handlers {
 
 	h := &Handlers{
-		Game:     NewGameHandlers(bot, gm, botInfo),
-		Round:    NewRoundHandlers(bot, gm),
-		Vote:     NewVoteHandlers(bot, gm),
-		Score:    NewScoreHandlers(bot, gm),
-		Feedback: NewFeedbackHandler(bot, fm, adminsID, botInfo.Username, fr),
-		Photo:    NewPhotoHandlers(bot, gm),
+		Game:     NewGameHandlers(bot, gm, botInfo, langs),
+		Round:    NewRoundHandlers(bot, gm, langs),
+		Vote:     NewVoteHandlers(bot, gm, langs),
+		Score:    NewScoreHandlers(bot, gm, langs),
+		Feedback: NewFeedbackHandler(bot, fm, adminsID, botInfo.Username, fr, langs),
+		Photo:    NewPhotoHandlers(bot, gm, langs),
+		Language: NewLanguageHandlers(bot, gm, langs),
 	}
 
 	h.Round.GameHandlers = h.Game
 	h.Round.VoteHandlers = h.Vote
 	h.Game.FeedbackHandlers = h.Feedback
-	h.Game.RoundHandlers = h.Round
-	h.Photo.VoteHandlers = h.Vote
-	h.Score.RoundHandlers = h.Round
-	h.Score.GameHandlers = h.Game
-	h.Vote.RoundHandlers = h.Round
+	h.Language.GameHandlers = h.Game
 
 	return h
 }
@@ -55,4 +55,5 @@ func (h *Handlers) RegisterAll() {
 	h.Feedback.Register()
 	h.Round.Register()
 	h.Photo.Register()
+	h.Language.Register()
 }

@@ -7,33 +7,30 @@ import (
 
 	"github.com/kiselevos/memento_game_bot/internal/botinterface"
 	"github.com/kiselevos/memento_game_bot/internal/game"
+	"github.com/kiselevos/memento_game_bot/internal/i18n"
 
 	"gopkg.in/telebot.v3"
 )
 
-const (
-	FinalScore = "🏁 Игра завершена!\n\n📊 Финальный счёт:"
-	GameScore  = "🏆 Текущий результат игры:"
-	RoundScore = "⭐ Результаты раунда:"
-)
-
-func RenderScore(title string, scores []game.PlayerScore) string {
+// RenderScore - таблица очков. perRound - очки раунда огоньками, иначе числом.
+func RenderScore(m *i18n.Messages, title string, scores []game.PlayerScore, perRound bool) string {
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("%s\n\n", title))
 	for i, ps := range scores {
-		if title == RoundScore {
-			b.WriteString(fmt.Sprintf("%d. %s - %s\n", i+1, ps.UserName, strings.Repeat("🔥", ps.Value)))
+		name := m.Name(ps.UserName)
+		if perRound {
+			b.WriteString(fmt.Sprintf("%d. %s - %s\n", i+1, name, strings.Repeat("🔥", ps.Value)))
 		} else {
-			b.WriteString(fmt.Sprintf("%d. %s - %d 🔥\n", i+1, ps.UserName, ps.Value))
+			b.WriteString(fmt.Sprintf("%d. %s - %d 🔥\n", i+1, name, ps.Value))
 		}
 	}
 	return b.String()
 }
 
 // Анимация загрузки
-func WaitingAnimation(c telebot.Context, bot botinterface.BotInterface, t int) {
+func WaitingAnimation(c telebot.Context, bot botinterface.BotInterface, t int, text string) {
 
-	steps := []string{"⏳ Подготовка", " ⏳ Подготовка.", "  ⏳ Подготовка..", "  ⏳ Подготовка..."}
+	steps := []string{text, " " + text + ".", "  " + text + "..", "  " + text + "..."}
 
 	msg, err := bot.Send(&telebot.Chat{ID: c.Chat().ID}, steps[0])
 	if err != nil {

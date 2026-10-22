@@ -115,7 +115,7 @@ func GetDsn() (string, error) {
 	name := os.Getenv("DB_NAME")
 
 	if user == "" || pass == "" || port == "" || name == "" {
-		return "", fmt.Errorf("db env is not set полностью: DB_USER, DB_PASSWORD, DB_PORT, DB_NAME are required")
+		return "", fmt.Errorf("db env is not fully set: DB_USER, DB_PASSWORD, DB_PORT, DB_NAME are required")
 	}
 
 	dsn := fmt.Sprintf(

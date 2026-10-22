@@ -3,13 +3,15 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 
-	messages "github.com/kiselevos/memento_game_bot/assets"
 	"github.com/kiselevos/memento_game_bot/internal/bot"
 	"github.com/kiselevos/memento_game_bot/internal/bot/middleware"
 	"github.com/kiselevos/memento_game_bot/internal/botinterface"
+	"github.com/kiselevos/memento_game_bot/internal/chatlang"
 	"github.com/kiselevos/memento_game_bot/internal/game"
+	"github.com/kiselevos/memento_game_bot/internal/i18n"
 
 	"gopkg.in/telebot.v3"
 )
@@ -17,85 +19,64 @@ import (
 type VoteHandlers struct {
 	Bot         botinterface.BotInterface
 	GameManager *game.GameManager
-
-	RoundHandlers *RoundHandlers
-
-	StartVoteBtn  telebot.InlineButton
-	FinishVoteBtn telebot.InlineButton
+	Langs       *chatlang.Service
 }
 
-func NewVoteHandlers(bot botinterface.BotInterface, gm *game.GameManager) *VoteHandlers {
-
-	h := &VoteHandlers{
+func NewVoteHandlers(bot botinterface.BotInterface, gm *game.GameManager, langs *chatlang.Service) *VoteHandlers {
+	return &VoteHandlers{
 		Bot:         bot,
 		GameManager: gm,
+		Langs:       langs,
 	}
-
-	h.StartVoteBtn = telebot.InlineButton{
-		Unique: "start_vote",
-		Text:   "Начать голосование",
-	}
-	h.FinishVoteBtn = telebot.InlineButton{
-		Unique: "finish_vote",
-		Text:   "Завершить голосование",
-	}
-
-	return h
 }
 
 func (vh *VoteHandlers) Register() {
 
-	vh.Bot.Handle("/vote", vh.StartVote, middleware.OnlyHost(vh.GameManager))
-	vh.Bot.Handle("/finishvote", vh.HandleFinishVote, middleware.OnlyHost(vh.GameManager))
+	onlyHost := middleware.OnlyHost(vh.GameManager, vh.Langs)
 
-	vh.Bot.Handle(&vh.StartVoteBtn, vh.StartVote, middleware.OnlyHost(vh.GameManager))
-	vh.Bot.Handle(&vh.FinishVoteBtn, vh.HandleFinishVote, middleware.OnlyHost(vh.GameManager))
+	vh.Bot.Handle("/vote", vh.StartVote, onlyHost)
+	vh.Bot.Handle("/finishvote", vh.HandleFinishVote, onlyHost)
+
+	vh.Bot.Handle(&telebot.InlineButton{Unique: uniqStartVote}, vh.StartVote, onlyHost)
+	vh.Bot.Handle(&telebot.InlineButton{Unique: uniqFinishVote}, vh.HandleFinishVote, onlyHost)
 
 	// Обработчик для голосования
-	vh.Bot.Handle(&telebot.InlineButton{Unique: "vote"}, vh.HandleVoteCallback)
-
-	// для прода
-	// h.Bot.Handle("/vote", GroupOnly(h.StartVote))
-	// h.Bot.Handle("/finishvote", GroupOnly(h.HandleFinishVote))
+	vh.Bot.Handle(&telebot.InlineButton{Unique: uniqVote}, vh.HandleVoteCallback)
 }
 
 func (vh *VoteHandlers) StartVote(c telebot.Context) error {
 
 	chatID := c.Chat().ID
+	m := msgs(vh.Langs, c)
 
 	photos, err := vh.GameManager.StartVoting(chatID, c.Sender().ID)
 	if err != nil {
 		switch {
 		case errors.Is(err, game.ErrNoSession):
-			return c.Send(messages.GameNotStarted)
+			return c.Send(m.GameNotStarted)
 
 		case errors.Is(err, game.ErrNoPhotosToVote):
-			return c.Send(messages.NotEnoughPhoto, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
+			return c.Send(m.NotEnoughPhoto, htmlOpts)
 
 		case errors.Is(err, game.ErrWrongState):
-			return c.Send(messages.RoundNotActive)
+			return c.Send(m.RoundNotActive)
 
 		case errors.Is(err, game.ErrOnlyHost):
-			text := fmt.Sprintf(messages.OnlyHostRules)
 			if c.Callback() != nil {
 				_ = c.Respond(&telebot.CallbackResponse{
-					Text: text,
+					Text: m.OnlyHostRules,
 				})
 				return nil
 			}
-			return c.Reply(text)
+			return c.Reply(m.OnlyHostRules)
 
 		default:
-			_ = c.Send(messages.ErrorMessagesForUser)
+			_ = c.Send(m.ErrorMessagesForUser)
 			return err
 		}
 	}
 
-	msg, err := vh.Bot.Send(
-		c.Chat(),
-		messages.VotingStartedMessage,
-		&telebot.SendOptions{ParseMode: telebot.ModeHTML},
-	)
+	msg, err := vh.Bot.Send(c.Chat(), m.VotingStartedMessage, htmlOpts)
 
 	if err != nil {
 		return err
@@ -106,15 +87,7 @@ func (vh *VoteHandlers) StartVote(c telebot.Context) error {
 	}
 
 	for _, p := range photos {
-		btn := telebot.InlineButton{
-			Unique: "vote",
-			Text:   fmt.Sprintf("Голосовать за фото №%d", p.Num),
-			Data:   fmt.Sprintf("%d", p.Num),
-		}
-
-		markup := &telebot.ReplyMarkup{
-			InlineKeyboard: [][]telebot.InlineButton{{btn}},
-		}
+		markup := keyboard([]telebot.InlineButton{voteBtn(m, p.Num)})
 
 		if vh.Bot != nil {
 			msg, err := vh.Bot.Send(
@@ -134,22 +107,12 @@ func (vh *VoteHandlers) StartVote(c telebot.Context) error {
 		}
 	}
 
-	// // Для честного голосования?
-	// if len(session.UsersPhoto) < 2 {
-	// 	return c.Send(messages.NotEnoughPlayers)
-	// }
-
-	// go vh.voteTimeout(chat.ID, session)
-
-	markup := &telebot.ReplyMarkup{}
-	markup.InlineKeyboard = [][]telebot.InlineButton{{vh.FinishVoteBtn}}
-
-	msg, err = vh.Bot.Send(c.Chat(), messages.VoitingMessage, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
+	msg, err = vh.Bot.Send(c.Chat(), m.VotingHint, htmlOpts, keyboard([]telebot.InlineButton{finishVoteBtn(m)}))
 	if err != nil {
 		return err
 	}
 
-	// Сохраняем, чтобы удалить кнопку "Завершить голосование", если голосование завершится автоматически
+	// Сохраняем, чтобы удалить кнопку завершения, если голосование завершится автоматически
 	if msg != nil {
 		vh.GameManager.SaveSystemMsgID(chatID, msg.ID)
 	}
@@ -165,24 +128,27 @@ func (vh *VoteHandlers) HandleVoteCallback(c telebot.Context) error {
 		return nil
 	}
 
+	m := msgs(vh.Langs, c)
+
 	photoNum, err := strconv.Atoi(cb.Data)
 	if err != nil {
-		_ = c.Respond(&telebot.CallbackResponse{Text: messages.ErrorMessagesForUser})
+		_ = c.Respond(&telebot.CallbackResponse{Text: m.ErrorMessagesForUser})
 		return nil
 	}
 
 	result, err := vh.GameManager.RegisterVote(chatID, &voter, photoNum)
 	if err != nil {
-		_ = c.Respond(&telebot.CallbackResponse{Text: messages.ErrorMessagesForUser})
+		slog.Default().Warn("register vote failed", "chat_id", chatID, "user_id", voter.ID, "photo_num", photoNum, "err", err)
+		_ = c.Respond(&telebot.CallbackResponse{Text: m.ErrorMessagesForUser})
 		return nil
 	}
 
-	if result.IsCallback || result.IsError {
-		_ = c.Respond(&telebot.CallbackResponse{Text: result.Message})
+	if result.Outcome != game.VoteAccepted {
+		_ = c.Respond(&telebot.CallbackResponse{Text: voteOutcomeText(m, result.Outcome)})
 		return nil
 	}
 
-	_ = c.Respond(&telebot.CallbackResponse{Text: messages.VotedReceived})
+	_ = c.Respond(&telebot.CallbackResponse{Text: m.VotedReceived})
 
 	if vh.Bot == nil {
 		return nil
@@ -190,8 +156,8 @@ func (vh *VoteHandlers) HandleVoteCallback(c telebot.Context) error {
 
 	msg, err := vh.Bot.Send(
 		&telebot.Chat{ID: chatID},
-		result.Message,
-		&telebot.SendOptions{ParseMode: telebot.ModeHTML},
+		fmt.Sprintf(m.UserVoted, m.Name(result.VoterName)),
+		htmlOpts,
 	)
 	if err != nil {
 		return err
@@ -203,65 +169,78 @@ func (vh *VoteHandlers) HandleVoteCallback(c telebot.Context) error {
 	return nil
 }
 
+// voteOutcomeText - ответ на кнопку голосования, если голос не принят
+func voteOutcomeText(m *i18n.Messages, outcome game.VoteOutcome) string {
+	switch outcome {
+	case game.VoteNotActive:
+		return m.VotedNotActive
+	case game.VoteAlready:
+		return m.VotedAlready
+	case game.VoteForSelf:
+		return m.VotedForSelf
+	case game.VoteNoSession:
+		return m.GameNotStarted
+	default:
+		return m.ErrorMessagesForUser
+	}
+}
+
 func (vh *VoteHandlers) HandleFinishVote(c telebot.Context) error {
 	if c.Callback() != nil {
 		_ = c.Respond()
-		_ = c.Delete() // удаляем кнопку "Завершить голосование"
+		_ = c.Delete() // удаляем кнопку завершения голосования
 	}
 
 	chatID := c.Chat().ID
+	m := msgs(vh.Langs, c)
 
 	scores, err := vh.GameManager.FinishVoting(chatID, c.Sender().ID)
 	if err != nil {
 		switch {
 		case errors.Is(err, game.ErrNoSession):
-			return c.Send(messages.GameNotStarted)
+			return c.Send(m.GameNotStarted)
 
 		case errors.Is(err, game.ErrWrongState):
-			return c.Send(messages.VotedNotActive)
+			return c.Send(m.VotedNotActive)
 
 		case errors.Is(err, game.ErrOnlyHost):
-			text := fmt.Sprintf(messages.OnlyHostRules)
 			if c.Callback() != nil {
 				_ = c.Respond(&telebot.CallbackResponse{
-					Text: text,
+					Text: m.OnlyHostRules,
 				})
 				return nil
 			}
-			return c.Reply(text)
+			return c.Reply(m.OnlyHostRules)
 
 		default:
-			_ = c.Send(messages.ErrorMessagesForUser)
+			_ = c.Send(m.ErrorMessagesForUser)
 			return err
 		}
 	}
 
-	markup := &telebot.ReplyMarkup{}
-	markup.InlineKeyboard = [][]telebot.InlineButton{{vh.RoundHandlers.StartRoundBtn}}
-
-	vh.publishRoundResults(chatID, scores, markup)
+	vh.publishRoundResults(chatID, m, scores, keyboard([]telebot.InlineButton{startRoundBtn(m)}))
 	return nil
 }
 
 // publishRoundResults - чистит сообщения раунда и публикует итоги голосования.
 // markup может быть nil, если кнопки под итогами не нужны.
-func (vh *VoteHandlers) publishRoundResults(chatID int64, scores []game.PlayerScore, markup *telebot.ReplyMarkup) {
+func (vh *VoteHandlers) publishRoundResults(chatID int64, m *i18n.Messages, scores []game.PlayerScore, markup *telebot.ReplyMarkup) {
 	// CleanUP systemd message
 	cleanID, err := vh.GameManager.PopMsgIDs(chatID)
 	if err == nil {
 		vh.cleanupRoundArtifacts(chatID, cleanID)
 	}
 
-	result := messages.EmptyVotedResult
+	result := m.EmptyVotedResult
 	if scores != nil {
-		result = bot.RenderScore(bot.RoundScore, scores)
+		result = bot.RenderScore(m, m.RoundScoreTitle, scores, true)
 	}
 
 	if vh.Bot == nil {
 		return
 	}
 
-	opts := []interface{}{&telebot.SendOptions{ParseMode: telebot.ModeHTML}}
+	opts := []interface{}{htmlOpts}
 	if markup != nil {
 		opts = append(opts, markup)
 	}

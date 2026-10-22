@@ -108,3 +108,37 @@ func TestTaskRepo_IncSkip_NotFound(t *testing.T) {
 		t.Fatalf("expected error for not found task id")
 	}
 }
+
+func TestTaskRepo_GetActiveTaskList_FiltersByLang(t *testing.T) {
+	cleanDB(t)
+	ctx := context.Background()
+
+	_, err := testDatabase.DB.Exec(`
+		INSERT INTO tasks (text, lang, is_active) VALUES
+		('ru active', 'ru', TRUE),
+		('ru inactive', 'ru', FALSE),
+		('en active 1', 'en', TRUE),
+		('en active 2', 'en', TRUE)
+	`)
+	if err != nil {
+		t.Fatalf("insert tasks: %v", err)
+	}
+
+	repo := NewTaskRepo(testDatabase)
+
+	ru, err := repo.GetActiveTaskList(ctx, "ru", nil)
+	if err != nil {
+		t.Fatalf("GetActiveTaskList(ru) error: %v", err)
+	}
+	if len(ru) != 1 || ru[0].Text != "ru active" {
+		t.Fatalf("ru tasks=%+v, want only 'ru active'", ru)
+	}
+
+	en, err := repo.GetActiveTaskList(ctx, "en", nil)
+	if err != nil {
+		t.Fatalf("GetActiveTaskList(en) error: %v", err)
+	}
+	if len(en) != 2 {
+		t.Fatalf("en tasks=%d, want 2", len(en))
+	}
+}

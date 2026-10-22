@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	messages "github.com/kiselevos/memento_game_bot/assets"
+	"github.com/kiselevos/memento_game_bot/internal/i18n"
 	"github.com/kiselevos/memento_game_bot/internal/logging"
 	"github.com/kiselevos/memento_game_bot/internal/models"
 	"github.com/kiselevos/memento_game_bot/internal/tasks"
@@ -100,19 +100,19 @@ func (gm *GameManager) DoAsHost(
 }
 
 // StartNewGameSession - запускает новую игру. Если игра уже идёт - ErrSessionExists.
-func (gm *GameManager) StartNewGameSession(chatID int64, user User) (bool, error) {
-	return gm.startSession(chatID, user, false, false)
+func (gm *GameManager) StartNewGameSession(chatID int64, user User, lang i18n.Lang) (bool, error) {
+	return gm.startSession(chatID, user, lang, false, false)
 }
 
 // RestartGameSession - перезапускает игру, все очки стираются.
 // Перезапустить может ведущий или админ чата (isChatAdmin), чтобы не зависеть от пропавшего ведущего.
-func (gm *GameManager) RestartGameSession(chatID int64, user User, isChatAdmin bool) (bool, error) {
-	return gm.startSession(chatID, user, true, isChatAdmin)
+func (gm *GameManager) RestartGameSession(chatID int64, user User, lang i18n.Lang, isChatAdmin bool) (bool, error) {
+	return gm.startSession(chatID, user, lang, true, isChatAdmin)
 }
 
 // startSession - проверка и создание сессии выполняются в очереди чата атомарно,
 // чтобы параллельные /startgame не создали две сессии.
-func (gm *GameManager) startSession(chatID int64, user User, restart, isChatAdmin bool) (bool, error) {
+func (gm *GameManager) startSession(chatID int64, user User, lang i18n.Lang, restart, isChatAdmin bool) (bool, error) {
 
 	fallbackUsed := false
 
@@ -135,22 +135,14 @@ func (gm *GameManager) startSession(chatID int64, user User, restart, isChatAdmi
 		}
 
 		// Достаем вопросы для игровой сессии
-		dbCtx, cancel := gm.dbCtx()
-		taskList, err := gm.tasks.GetActiveTaskList(dbCtx, nil)
-		cancel()
-
-		if err != nil || len(taskList) == 0 {
-			taskList, err = tasks.LoadTasksFromFile()
-			if err != nil {
-				return fmt.Errorf("%w: %w", ErrLoadTasksLocal, err)
-			}
-			fallbackUsed = true
+		taskList, fallback, err := gm.loadTasks(lang)
+		if err != nil {
+			return err
 		}
-
-		tasks.ShuffleTasks(taskList)
+		fallbackUsed = fallback
 
 		// Запись новой игровой сессии в БД
-		dbCtx, cancel = gm.dbCtx()
+		dbCtx, cancel := gm.dbCtx()
 		sessionID := gm.stats.CreateSessionRecord(dbCtx, chatID)
 		cancel()
 
@@ -165,11 +157,81 @@ func (gm *GameManager) startSession(chatID int64, user User, restart, isChatAdmi
 			Score:     make(map[int64]int),
 			UserNames: make(map[int64]string),
 			Tasks:     taskList,
+			Lang:      lang,
 		}
 		return nil
 	})
 
 	return fallbackUsed, err
+}
+
+// loadTasks - перемешанные задания на языке игры: из БД, а если она недоступна - вшитые в бинарник
+func (gm *GameManager) loadTasks(lang i18n.Lang) (taskList []models.Task, fallbackUsed bool, err error) {
+	dbCtx, cancel := gm.dbCtx()
+	taskList, err = gm.tasks.GetActiveTaskList(dbCtx, string(lang), nil)
+	cancel()
+
+	if err != nil || len(taskList) == 0 {
+		taskList, err = tasks.LoadTasksFromFile(lang)
+		if err != nil {
+			return nil, false, fmt.Errorf("%w: %w", ErrLoadTasksLocal, err)
+		}
+		fallbackUsed = true
+	}
+
+	tasks.ShuffleTasks(taskList)
+	return taskList, fallbackUsed, nil
+}
+
+// TaskLangSwitch - результат смены языка заданий в текущей игре
+type TaskLangSwitch struct {
+	Reloaded     bool // задания заменены на новый язык
+	NextGame     bool // раунды уже были: новый язык заданий будет со следующей игры
+	FallbackUsed bool
+	Host         User
+	IntroMsgID   int // сообщение «Новая игра начата» на старом языке
+}
+
+// SwitchTaskLang - если игра ещё не дошла до первого раунда, заменяет задания на новый язык.
+// Если раунды уже были, задания не трогаем: новый язык будет со следующей игры.
+func (gm *GameManager) SwitchTaskLang(chatID int64, lang i18n.Lang) (TaskLangSwitch, error) {
+	var res TaskLangSwitch
+
+	err := gm.DoWithSession(chatID, func(s *GameSession) error {
+		if s.Lang == lang {
+			return nil
+		}
+		if s.CountRounds != 1 || s.FSM.Current() != WaitingState {
+			res.NextGame = true
+			return nil
+		}
+
+		taskList, fallback, err := gm.loadTasks(lang)
+		if err != nil {
+			return err
+		}
+
+		s.Tasks = taskList
+		s.Lang = lang
+
+		res = TaskLangSwitch{
+			Reloaded:     true,
+			FallbackUsed: fallback,
+			Host:         s.Host,
+			IntroMsgID:   s.IntroMsgID,
+		}
+		return nil
+	})
+
+	return res, err
+}
+
+// SetIntroMsgID - запоминаем сообщение «Новая игра начата», чтобы заменить его при смене языка
+func (gm *GameManager) SetIntroMsgID(chatID int64, msgID int) error {
+	return gm.DoWithSession(chatID, func(s *GameSession) error {
+		s.IntroMsgID = msgID
+		return nil
+	})
 }
 
 // CheckFirstGame - Проверка на первую игру в группе.
@@ -274,11 +336,10 @@ func (gm *GameManager) SubmitPhoto(chatID int64, user *User, fileID string) (use
 }
 
 // VOTING PROCESS
-// VoteResult спец тип для ответов или CallBack или Messages
+// VoteResult - исход голосования и имя проголосовавшего (для сообщения в чат)
 type VoteResult struct {
-	Message    string
-	IsCallback bool
-	IsError    bool
+	Outcome   VoteOutcome
+	VoterName string
 }
 
 func (gm *GameManager) StartVoting(chatID, userID int64) ([]VotePhoto, error) {
@@ -303,28 +364,31 @@ func (gm *GameManager) StartVoting(chatID, userID int64) ([]VotePhoto, error) {
 func (gm *GameManager) RegisterVote(chatID int64, voter *User, photoNum int) (*VoteResult, error) {
 
 	var (
-		accepted bool
-		msg      string
-		resErr   error
+		outcome   VoteOutcome
+		voterName string
 	)
 
 	err := gm.DoWithSession(chatID, func(s *GameSession) error {
-		accepted, msg, resErr = s.RegisterVote(voter, photoNum)
-		return resErr
+		var err error
+		outcome, err = s.RegisterVote(voter, photoNum)
+		if outcome == VoteAccepted {
+			// Голосовать можно и без своего фото - тогда имени в сессии нет
+			voterName = s.GetUserName(voter.ID)
+			if voterName == "" {
+				voterName = DisplayNameHTML(voter)
+			}
+		}
+		return err
 	})
 
-	if err == ErrNoSession {
-		return &VoteResult{Message: messages.GameNotStarted, IsCallback: true, IsError: true}, nil
+	if errors.Is(err, ErrNoSession) {
+		return &VoteResult{Outcome: VoteNoSession}, nil
 	}
 	if err != nil {
-		return &VoteResult{Message: messages.ErrorMessagesForUser, IsCallback: true, IsError: true}, err
+		return &VoteResult{Outcome: VoteFailed}, err
 	}
 
-	if accepted {
-		return &VoteResult{Message: msg, IsCallback: false}, nil
-	}
-
-	return &VoteResult{Message: msg, IsCallback: true}, nil
+	return &VoteResult{Outcome: outcome, VoterName: voterName}, nil
 }
 
 // Закончить голосование и получить очки

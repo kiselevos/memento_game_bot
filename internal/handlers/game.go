@@ -5,11 +5,12 @@ import (
 	"fmt"
 	"log/slog"
 
-	messages "github.com/kiselevos/memento_game_bot/assets"
 	"github.com/kiselevos/memento_game_bot/internal/bot"
 	"github.com/kiselevos/memento_game_bot/internal/bot/middleware"
 	"github.com/kiselevos/memento_game_bot/internal/botinterface"
+	"github.com/kiselevos/memento_game_bot/internal/chatlang"
 	"github.com/kiselevos/memento_game_bot/internal/game"
+	"github.com/kiselevos/memento_game_bot/internal/i18n"
 	"github.com/kiselevos/memento_game_bot/internal/logging"
 
 	"gopkg.in/telebot.v3"
@@ -19,47 +20,29 @@ type GameHandlers struct {
 	Bot         botinterface.BotInterface
 	GameManager *game.GameManager
 	BotInfo     *telebot.User
+	Langs       *chatlang.Service
 
 	FeedbackHandlers *FeedbackHandlers
-	RoundHandlers    *RoundHandlers
-
-	// inline buttons
-	StartGameBtn      telebot.InlineButton
-	ConfirmRestartBtn telebot.InlineButton
-	CancelRestartBtn  telebot.InlineButton
 }
 
-func NewGameHandlers(bot botinterface.BotInterface, gm *game.GameManager, botInfo *telebot.User) *GameHandlers {
-
-	h := &GameHandlers{
+func NewGameHandlers(bot botinterface.BotInterface, gm *game.GameManager, botInfo *telebot.User, langs *chatlang.Service) *GameHandlers {
+	return &GameHandlers{
 		Bot:         bot,
 		GameManager: gm,
 		BotInfo:     botInfo,
+		Langs:       langs,
 	}
-	h.StartGameBtn = telebot.InlineButton{
-		Unique: "start_game",
-		Text:   "Новая игра",
-	}
-	h.ConfirmRestartBtn = telebot.InlineButton{
-		Unique: "confirm_new_game",
-		Text:   "🆕 Начать новую игру",
-	}
-	h.CancelRestartBtn = telebot.InlineButton{
-		Unique: "cancel_new_game",
-		Text:   "❌ Отмена",
-	}
-	return h
 }
 
 func (gh *GameHandlers) Register() {
 
 	gh.Bot.Handle("/start", gh.Start, middleware.PrivateOnly(gh.Bot))
 	gh.Bot.Handle("/startgame", gh.StartGame)
-	gh.Bot.Handle("/endgame", gh.HandleEndGame, middleware.OnlyHost(gh.GameManager))
+	gh.Bot.Handle("/endgame", gh.HandleEndGame, middleware.OnlyHost(gh.GameManager, gh.Langs))
 
-	gh.Bot.Handle(&gh.StartGameBtn, gh.StartGame)
-	gh.Bot.Handle(&gh.ConfirmRestartBtn, gh.ConfirmNewGame)
-	gh.Bot.Handle(&gh.CancelRestartBtn, gh.CancelRestart)
+	gh.Bot.Handle(&telebot.InlineButton{Unique: uniqStartGame}, gh.StartGame)
+	gh.Bot.Handle(&telebot.InlineButton{Unique: uniqConfirmRestart}, gh.ConfirmNewGame)
+	gh.Bot.Handle(&telebot.InlineButton{Unique: uniqCancelRestart}, gh.CancelRestart)
 
 }
 
@@ -70,7 +53,9 @@ func (gh *GameHandlers) Start(c telebot.Context) error {
 	if len(args) > 0 && args[0] == "feedback" {
 		return gh.FeedbackHandlers.SendFeedbackInstructions(c)
 	}
-	return c.Send(messages.WelcomeSingleMessage, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
+
+	lang := chatLang(gh.Langs, c)
+	return c.Send(i18n.T(lang).WelcomeSingleMessage, htmlOpts, langKeyboard(langKindPrivate, lang))
 }
 
 // StartGame - работает из любого места, начинает новую сессию, заканчивая старую
@@ -80,18 +65,20 @@ func (gh *GameHandlers) StartGame(c telebot.Context) error {
 		_ = c.Respond()
 	}
 
+	m := msgs(gh.Langs, c)
+
 	if err := middleware.CheckBotAdminRights(c, gh.BotInfo, gh.Bot); err != nil {
 		switch {
 		case errors.Is(err, middleware.ErrBotNotAdmin):
-			_ = c.Send(messages.BotIsNotAdmin)
+			_ = c.Send(m.BotIsNotAdmin)
 			return nil
 
 		case errors.Is(err, middleware.ErrBotStatusUnavailable):
-			_ = c.Send(messages.ErrorMessagesForUser)
+			_ = c.Send(m.ErrorMessagesForUser)
 			return err
 
 		default:
-			_ = c.Send(messages.ErrorMessagesForUser)
+			_ = c.Send(m.ErrorMessagesForUser)
 			return err
 		}
 	}
@@ -101,28 +88,29 @@ func (gh *GameHandlers) StartGame(c telebot.Context) error {
 
 	// Игра уже идёт - предлагаем перезапуск
 	if gh.sessionExists(chatID) {
-		return gh.sendRestartPrompt(c, chatID)
+		return gh.sendRestartPrompt(c, chatID, m)
 	}
 
 	if gh.GameManager.CheckFirstGame(chatID) {
 		if gh.Bot != nil {
-			gh.Bot.Send(&telebot.Chat{ID: chatID}, messages.WelcomeGroupMessage, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
-			bot.WaitingAnimation(c, gh.Bot, 5)
+			// Первая игра в чате: приветствие на угаданном языке и сразу выбор языка
+			lang := chatLang(gh.Langs, c)
+			gh.Bot.Send(&telebot.Chat{ID: chatID}, m.WelcomeGroupMessage, htmlOpts, langKeyboard(langKindGroup, lang))
+			bot.WaitingAnimation(c, gh.Bot, 5, m.Preparing)
 		}
 	}
 
-	markup := &telebot.ReplyMarkup{}
-	markup.InlineKeyboard = [][]telebot.InlineButton{{gh.RoundHandlers.StartRoundBtn}}
+	// Язык могли сменить, пока шла анимация
+	lang := chatLang(gh.Langs, c)
+	m = i18n.T(lang)
 
-	text := fmt.Sprintf(messages.GameStartedWithHost, game.DisplayNameHTML(&user))
-
-	fallbackUsed, err := gh.GameManager.StartNewGameSession(chatID, user)
+	fallbackUsed, err := gh.GameManager.StartNewGameSession(chatID, user, lang)
 	if err != nil {
 		// Кто-то успел запустить игру раньше
 		if errors.Is(err, game.ErrSessionExists) {
-			return gh.sendRestartPrompt(c, chatID)
+			return gh.sendRestartPrompt(c, chatID, m)
 		}
-		_ = c.Send(messages.ErrorMessagesForUser, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
+		_ = c.Send(m.ErrorMessagesForUser, htmlOpts)
 		return err
 	}
 
@@ -130,7 +118,23 @@ func (gh *GameHandlers) StartGame(c telebot.Context) error {
 		gh.notifyDBFallback(chatID, user.ID, "start_game")
 	}
 
-	return c.Send(text, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
+	return gh.sendIntro(chatID, m, user)
+}
+
+// sendIntro - сообщение «Новая игра начата». Запоминаем его, чтобы заменить при смене языка.
+func (gh *GameHandlers) sendIntro(chatID int64, m *i18n.Messages, host game.User) error {
+	msg, err := gh.Bot.Send(&telebot.Chat{ID: chatID}, introText(m, host), htmlOpts, keyboard([]telebot.InlineButton{startRoundBtn(m)}))
+	if err != nil {
+		return err
+	}
+	if msg != nil {
+		_ = gh.GameManager.SetIntroMsgID(chatID, msg.ID)
+	}
+	return nil
+}
+
+func introText(m *i18n.Messages, host game.User) string {
+	return fmt.Sprintf(m.GameStartedWithHost, m.Name(game.DisplayNameHTML(&host)))
 }
 
 func (gh *GameHandlers) sessionExists(chatID int64) bool {
@@ -141,29 +145,31 @@ func (gh *GameHandlers) sessionExists(chatID int64) bool {
 }
 
 // sendRestartPrompt - предложение перезапустить текущую игру
-func (gh *GameHandlers) sendRestartPrompt(c telebot.Context, chatID int64) error {
+func (gh *GameHandlers) sendRestartPrompt(c telebot.Context, chatID int64, m *i18n.Messages) error {
 	var hostName string
 	_ = gh.GameManager.DoWithSession(chatID, func(s *game.GameSession) error {
 		hostName = game.DisplayNameHTML(&s.Host)
 		return nil
 	})
 
-	markup := &telebot.ReplyMarkup{}
-	markup.InlineKeyboard = [][]telebot.InlineButton{
-		{gh.ConfirmRestartBtn, gh.CancelRestartBtn},
-	}
+	markup := keyboard([]telebot.InlineButton{
+		btn(uniqConfirmRestart, m.BtnConfirmRestart),
+		btn(uniqCancelRestart, m.BtnCancelRestart),
+	})
 
-	text := fmt.Sprintf(messages.GameAlreadyExist, hostName)
+	text := fmt.Sprintf(m.GameAlreadyExist, m.Name(hostName))
 
-	return c.Send(text, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
+	return c.Send(text, htmlOpts, markup)
 }
 
 // Подтверждение при рестарте.
 func (gh *GameHandlers) ConfirmNewGame(c telebot.Context) error {
 	chatID := c.Chat().ID
 	user := game.GetUserFromTelebot(c.Sender())
+	lang := chatLang(gh.Langs, c)
+	m := i18n.T(lang)
 
-	fallbackUsed, err := gh.GameManager.RestartGameSession(chatID, user, false)
+	fallbackUsed, err := gh.GameManager.RestartGameSession(chatID, user, lang, false)
 
 	// Не ведущий - проверяем, админ ли он, чтобы чат не зависел от пропавшего ведущего
 	if errors.Is(err, game.ErrOnlyHost) {
@@ -172,36 +178,37 @@ func (gh *GameHandlers) ConfirmNewGame(c telebot.Context) error {
 			slog.Default().Warn("cannot check chat admin", "chat_id", chatID, "user_id", user.ID, "err", adminErr)
 		}
 		if !isAdmin {
-			_ = c.Respond(&telebot.CallbackResponse{Text: messages.OnlyHostOrAdminRestart})
+			_ = c.Respond(&telebot.CallbackResponse{Text: m.OnlyHostOrAdminRestart})
 			return nil
 		}
-		fallbackUsed, err = gh.GameManager.RestartGameSession(chatID, user, true)
+		fallbackUsed, err = gh.GameManager.RestartGameSession(chatID, user, lang, true)
 	}
 
 	if err != nil {
 		_ = c.Respond()
-		_ = c.Send(messages.ErrorMessagesForUser, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
+		_ = c.Send(m.ErrorMessagesForUser, htmlOpts)
 		return err // OnError -> Notify
 	}
 
-	_ = c.Respond(&telebot.CallbackResponse{Text: messages.RestartGameMsg})
+	_ = c.Respond(&telebot.CallbackResponse{Text: m.RestartGameMsg})
 
 	if fallbackUsed {
 		gh.notifyDBFallback(chatID, user.ID, "start_game")
 	}
 
-	markup := &telebot.ReplyMarkup{}
-	markup.InlineKeyboard = [][]telebot.InlineButton{{gh.RoundHandlers.StartRoundBtn}}
+	if msg := c.Message(); msg != nil {
+		_ = gh.GameManager.SetIntroMsgID(chatID, msg.ID)
+	}
 
-	text := fmt.Sprintf(messages.GameStartedWithHost, game.DisplayNameHTML(&user))
-	return c.Edit(text, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
+	return c.Edit(introText(m, user), htmlOpts, keyboard([]telebot.InlineButton{startRoundBtn(m)}))
 }
 
 // Отмена рестарта
 func (gh *GameHandlers) CancelRestart(c telebot.Context) error {
 	if c.Callback() != nil {
-		_ = c.Respond(&telebot.CallbackResponse{Text: messages.CancelRestartMsg})
-		_ = c.Edit(messages.ContinueGameMsg)
+		m := msgs(gh.Langs, c)
+		_ = c.Respond(&telebot.CallbackResponse{Text: m.CancelRestartMsg})
+		_ = c.Edit(m.ContinueGameMsg)
 		return nil
 	}
 	return nil
@@ -210,33 +217,33 @@ func (gh *GameHandlers) CancelRestart(c telebot.Context) error {
 // HandleEndGame - завершение игры, подсчет результатов сесссии
 func (gh *GameHandlers) HandleEndGame(c telebot.Context) error {
 	chatID := c.Chat().ID
+	m := msgs(gh.Langs, c)
 
-	markup := &telebot.ReplyMarkup{}
-	markup.InlineKeyboard = [][]telebot.InlineButton{{gh.StartGameBtn}}
+	markup := keyboard([]telebot.InlineButton{startGameBtn(m)})
 
 	totalScore, err := gh.GameManager.GetTotalScore(chatID)
 
 	if err != nil {
-		return c.Send(messages.GameNotStarted, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
+		return c.Send(m.GameNotStarted, htmlOpts, markup)
 	}
 
-	markup.InlineKeyboard = append(markup.InlineKeyboard, []telebot.InlineButton{gh.FeedbackHandlers.FeedbackBtn})
+	markup.InlineKeyboard = append(markup.InlineKeyboard, []telebot.InlineButton{gh.FeedbackHandlers.feedbackBtn(m)})
 
-	result := bot.RenderScore(bot.FinalScore, totalScore)
+	result := bot.RenderScore(m, m.FinalScoreTitle, totalScore, false)
 
 	err = gh.GameManager.EndGame(chatID, c.Sender().ID)
 	if err != nil {
 		switch {
 		case errors.Is(err, game.ErrNoSession):
-			return c.Send(messages.GameNotStarted, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
+			return c.Send(m.GameNotStarted, htmlOpts, markup)
 
 		default:
-			_ = c.Send(result+"\n"+messages.FinishGameMessage, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
+			_ = c.Send(result+"\n"+m.FinishGameMessage, htmlOpts, markup)
 			return err
 		}
 	}
 
-	return c.Send(result+"\n"+messages.FinishGameMessage, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
+	return c.Send(result+"\n"+m.FinishGameMessage, htmlOpts, markup)
 }
 
 // Helper для логировани

@@ -6,9 +6,9 @@ import (
 	"html"
 	"log/slog"
 
-	messages "github.com/kiselevos/memento_game_bot/assets"
 	"github.com/kiselevos/memento_game_bot/internal/bot/middleware"
 	"github.com/kiselevos/memento_game_bot/internal/botinterface"
+	"github.com/kiselevos/memento_game_bot/internal/chatlang"
 	"github.com/kiselevos/memento_game_bot/internal/game"
 
 	"gopkg.in/telebot.v3"
@@ -17,35 +17,30 @@ import (
 type RoundHandlers struct {
 	Bot         botinterface.BotInterface
 	GameManager *game.GameManager
+	Langs       *chatlang.Service
 
 	GameHandlers *GameHandlers
 	VoteHandlers *VoteHandlers
-
-	StartRoundBtn telebot.InlineButton
 }
 
-func NewRoundHandlers(bot botinterface.BotInterface, gm *game.GameManager) *RoundHandlers {
-
-	h := &RoundHandlers{
+func NewRoundHandlers(bot botinterface.BotInterface, gm *game.GameManager, langs *chatlang.Service) *RoundHandlers {
+	return &RoundHandlers{
 		Bot:         bot,
 		GameManager: gm,
+		Langs:       langs,
 	}
-	h.StartRoundBtn = telebot.InlineButton{
-		Unique: "start_round",
-		Text:   "Начать раунд",
-	}
-	return h
 }
 
 func (rh *RoundHandlers) Register() {
 
-	rh.Bot.Handle(&rh.StartRoundBtn, rh.HandleStartRound, middleware.OnlyHost(rh.GameManager))
-	rh.Bot.Handle("/newround", rh.HandleStartRound, middleware.OnlyHost(rh.GameManager))
+	rh.Bot.Handle(&telebot.InlineButton{Unique: uniqStartRound}, rh.HandleStartRound, middleware.OnlyHost(rh.GameManager, rh.Langs))
+	rh.Bot.Handle("/newround", rh.HandleStartRound, middleware.OnlyHost(rh.GameManager, rh.Langs))
 }
 
 func (rh *RoundHandlers) HandleStartRound(c telebot.Context) error {
 
 	chatID := c.Chat().ID
+	m := msgs(rh.Langs, c)
 
 	log := slog.Default().With(
 		"chat_id", chatID,
@@ -63,8 +58,7 @@ func (rh *RoundHandlers) HandleStartRound(c telebot.Context) error {
 		}
 	}
 
-	markup := &telebot.ReplyMarkup{}
-	markup.InlineKeyboard = [][]telebot.InlineButton{{rh.GameHandlers.StartGameBtn}}
+	markup := keyboard([]telebot.InlineButton{startGameBtn(m)})
 
 	// Если идёт голосование - завершаем его и показываем итоги, чтобы не терять очки
 	scores, finished, err := rh.GameManager.FinishVotingIfActive(chatID, c.Sender().ID)
@@ -72,47 +66,41 @@ func (rh *RoundHandlers) HandleStartRound(c telebot.Context) error {
 		log.Warn("auto finish voting failed", "err", err)
 	}
 	if finished {
-		rh.VoteHandlers.publishRoundResults(chatID, scores, nil)
+		rh.VoteHandlers.publishRoundResults(chatID, m, scores, nil)
 	}
 
 	round, task, err := rh.GameManager.StartNewRound(chatID, c.Sender().ID)
 	if err != nil {
 		switch {
 		case errors.Is(err, game.ErrNoSession):
-			return c.Send(messages.GameNotStarted, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
+			return c.Send(m.GameNotStarted, htmlOpts, markup)
 
 		case errors.Is(err, game.ErrNoTasksLeft):
-			_ = c.Send(messages.TheEndMessages, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
+			_ = c.Send(m.TheEndMessages, htmlOpts)
 			return rh.GameHandlers.HandleEndGame(c)
 
 		case errors.Is(err, game.ErrWrongState):
-			return c.Send(messages.FinishVoteFirst, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
+			return c.Send(m.FinishVoteFirst, htmlOpts)
 
 		case errors.Is(err, game.ErrOnlyHost):
-			text := fmt.Sprintf(messages.OnlyHostRules)
 			if c.Callback() != nil {
 				_ = c.Respond(&telebot.CallbackResponse{
-					Text: text,
+					Text: m.OnlyHostRules,
 				})
 				return nil
 			}
-			return c.Reply(text)
+			return c.Reply(m.OnlyHostRules)
 
 		default:
 			log.Error("failed to start new round", "err", err)
-			_ = c.Send(messages.ErrorMessagesForUser, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
+			_ = c.Send(m.ErrorMessagesForUser, htmlOpts)
 
 			return err
 		}
 	}
 
-	roundMsg := fmt.Sprintf(messages.RoundStartedMessage, round)
+	roundMsg := fmt.Sprintf(m.RoundStartedMessage, round)
 	text := roundMsg + "\n<b>" + html.EscapeString(task) + "</b>"
 
-	btn := rh.StartRoundBtn
-	btn.Text = "🔁 Поменять задание"
-
-	markup.InlineKeyboard = [][]telebot.InlineButton{{btn}}
-
-	return c.Send(text, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
+	return c.Send(text, htmlOpts, keyboard([]telebot.InlineButton{changeTaskBtn(m)}))
 }

@@ -4,7 +4,6 @@ import (
 	"html"
 	"strings"
 
-	messages "github.com/kiselevos/memento_game_bot/assets"
 	"gopkg.in/telebot.v3"
 )
 
@@ -27,10 +26,10 @@ func GetUserFromTelebot(u *telebot.User) User {
 	}
 }
 
-// Как обращаться к участнику
+// Как обращаться к участнику. Пустая строка, если имени нет (фолбэк выбирают хендлеры по языку).
 func DisplayNameHTML(u *User) string {
 	if u == nil {
-		return messages.UnknownPerson
+		return ""
 	}
 
 	// FirstName приоритет
@@ -44,6 +43,5 @@ func DisplayNameHTML(u *User) string {
 		return "@" + html.EscapeString(u.Username)
 	}
 
-	// Фолбэк
-	return messages.UnknownPerson
+	return ""
 }

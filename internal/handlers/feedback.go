@@ -6,9 +6,10 @@ import (
 	"strings"
 	"time"
 
-	messages "github.com/kiselevos/memento_game_bot/assets"
 	"github.com/kiselevos/memento_game_bot/internal/botinterface"
+	"github.com/kiselevos/memento_game_bot/internal/chatlang"
 	"github.com/kiselevos/memento_game_bot/internal/feedback"
+	"github.com/kiselevos/memento_game_bot/internal/i18n"
 	"github.com/kiselevos/memento_game_bot/internal/repositories"
 
 	"gopkg.in/telebot.v3"
@@ -20,8 +21,7 @@ type FeedbackHandlers struct {
 	AdminsID        []int64
 	BotUsername     string
 	feedbackRepo    *repositories.FeedbackRepo
-
-	FeedbackBtn telebot.InlineButton
+	Langs           *chatlang.Service
 }
 
 func NewFeedbackHandler(
@@ -30,30 +30,32 @@ func NewFeedbackHandler(
 	adminsID []int64,
 	botName string,
 	fr *repositories.FeedbackRepo,
+	langs *chatlang.Service,
 ) *FeedbackHandlers {
-	h := &FeedbackHandlers{
+	return &FeedbackHandlers{
 		Bot:             bot,
 		FeedbackManager: fm,
 		AdminsID:        adminsID,
 		BotUsername:     botName,
 		feedbackRepo:    fr,
+		Langs:           langs,
 	}
+}
 
-	h.FeedbackBtn = telebot.InlineButton{
-		Text: "Оставить отзыв",
-		URL:  fmt.Sprintf("https://t.me/%s?start=feedback", h.BotUsername),
+// feedbackBtn - ссылка в личку с ботом
+func (fh *FeedbackHandlers) feedbackBtn(m *i18n.Messages) telebot.InlineButton {
+	return telebot.InlineButton{
+		Text: m.BtnFeedback,
+		URL:  fmt.Sprintf("https://t.me/%s?start=feedback", fh.BotUsername),
 	}
-
-	return h
 }
 
 func (fh *FeedbackHandlers) Register() {
 	fh.Bot.Handle("/feedback", fh.HandleStartFeedback)
 
-	fh.Bot.Handle(telebot.OnText, fh.HandelFeedbackText)
+	fh.Bot.Handle(telebot.OnText, fh.HandleFeedbackText)
 
-	cancelBtn := &telebot.InlineButton{Unique: "cancel_feedback"}
-	fh.Bot.Handle(cancelBtn, fh.HandelCancelFeedback)
+	fh.Bot.Handle(&telebot.InlineButton{Unique: uniqCancelFeedback}, fh.HandleCancelFeedback)
 }
 
 func (fh *FeedbackHandlers) HandleStartFeedback(c telebot.Context) error {
@@ -62,10 +64,9 @@ func (fh *FeedbackHandlers) HandleStartFeedback(c telebot.Context) error {
 		return fh.SendFeedbackInstructions(c)
 	}
 
-	inline := &telebot.ReplyMarkup{}
-	inline.InlineKeyboard = [][]telebot.InlineButton{{fh.FeedbackBtn}}
+	m := msgs(fh.Langs, c)
 
-	return c.Send(messages.StartFeedbackMessage, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, inline)
+	return c.Send(m.StartFeedbackMessage, htmlOpts, keyboard([]telebot.InlineButton{fh.feedbackBtn(m)}))
 }
 
 func (fh *FeedbackHandlers) SendFeedbackInstructions(c telebot.Context) error {
@@ -74,26 +75,25 @@ func (fh *FeedbackHandlers) SendFeedbackInstructions(c telebot.Context) error {
 
 	fh.FeedbackManager.StartFeedback(userID)
 
-	cancelBtn := telebot.InlineButton{Text: "Отменить отзыв", Unique: "cancel_feedback"}
-	inline := &telebot.ReplyMarkup{}
-	inline.InlineKeyboard = [][]telebot.InlineButton{{cancelBtn}}
+	m := msgs(fh.Langs, c)
 
-	return c.Send(messages.AboutFeedback, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, inline)
+	return c.Send(m.AboutFeedback, htmlOpts, keyboard([]telebot.InlineButton{btn(uniqCancelFeedback, m.BtnCancelFeedback)}))
 }
 
-func (fh *FeedbackHandlers) HandelCancelFeedback(c telebot.Context) error {
+func (fh *FeedbackHandlers) HandleCancelFeedback(c telebot.Context) error {
 	userID := c.Sender().ID
+	m := msgs(fh.Langs, c)
 
 	fh.FeedbackManager.CancelFeedback(userID)
 
 	_ = c.Respond(&telebot.CallbackResponse{
-		Text: "Отзыв отменён.",
+		Text: m.FeedbackCancelledAlert,
 	})
 
-	return c.Edit("Отправка отзыва отменена.")
+	return c.Edit(m.FeedbackCancelled)
 }
 
-func (fh *FeedbackHandlers) HandelFeedbackText(c telebot.Context) error {
+func (fh *FeedbackHandlers) HandleFeedbackText(c telebot.Context) error {
 
 	// Отзыв принимаем только в личке, иначе перехватим сообщение из группы
 	if c.Chat().Type != telebot.ChatPrivate {
@@ -112,7 +112,7 @@ func (fh *FeedbackHandlers) HandelFeedbackText(c telebot.Context) error {
 	fh.FeedbackManager.CancelFeedback(userID)
 
 	// Ответ юзеру с боагодарностью за feedback
-	_ = c.Send(messages.ThanksFeedbackMessage, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
+	_ = c.Send(msgs(fh.Langs, c).ThanksFeedbackMessage, htmlOpts)
 
 	msg := strings.TrimSpace(c.Text())
 	if msg != "" {
