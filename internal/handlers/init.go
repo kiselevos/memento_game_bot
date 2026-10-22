@@ -37,6 +37,7 @@ func NewHandlers(
 	}
 
 	h.Round.GameHandlers = h.Game
+	h.Round.VoteHandlers = h.Vote
 	h.Game.FeedbackHandlers = h.Feedback
 	h.Game.RoundHandlers = h.Round
 	h.Photo.VoteHandlers = h.Vote

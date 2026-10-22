@@ -36,8 +36,8 @@ func NewFSM() *FSM {
 				EventStartRound: RoundStartState,
 				EventStartVote:  VoteState,
 			},
+			// Новый раунд только после завершения голосования, иначе теряются очки и статистика
 			VoteState: {
-				EventStartRound: RoundStartState,
 				EventFinishVote: WaitingState,
 			},
 		},
@@ -49,6 +49,12 @@ func (f *FSM) Current() State {
 }
 
 var ErrInvalidTransition = errors.New("fsm: invalid transition")
+
+// CanTrigger - проверка перехода без смены состояния
+func (f *FSM) CanTrigger(event Event) bool {
+	_, ok := f.transistions[f.current][event]
+	return ok
+}
 
 func (f *FSM) Trigger(event Event) error {
 	next, ok := f.transistions[f.current][event]

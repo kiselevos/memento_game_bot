@@ -41,12 +41,6 @@ func TestFSM_Trigger_ValidTransitions_Table(t *testing.T) {
 			wantState: VoteState,
 		},
 		{
-			name:      "Vote --start_round--> RoundStart",
-			start:     VoteState,
-			event:     EventStartRound,
-			wantState: RoundStartState,
-		},
-		{
 			name:      "Vote --finish_vote--> Waiting",
 			start:     VoteState,
 			event:     EventFinishVote,
@@ -109,6 +103,16 @@ func TestFSM_Trigger_InvalidTransitions_Table(t *testing.T) {
 			wantErrContains: []string{
 				string(RoundStartState),
 				string(EventFinishVote),
+			},
+		},
+		{
+			name:      "Vote --start_round--> invalid (сначала finish_vote)",
+			start:     VoteState,
+			event:     EventStartRound,
+			wantErrIs: ErrInvalidTransition,
+			wantErrContains: []string{
+				string(VoteState),
+				string(EventStartRound),
 			},
 		},
 		{
@@ -185,7 +189,7 @@ func TestFSM_Scenario_HappyPath_RoundToVoteToWaiting(t *testing.T) {
 	}
 }
 
-func TestFSM_Scenario_RestartRoundFromVoting(t *testing.T) {
+func TestFSM_Scenario_NoRestartRoundFromVoting(t *testing.T) {
 	f := NewFSM()
 
 	// уходим в voting
@@ -199,9 +203,20 @@ func TestFSM_Scenario_RestartRoundFromVoting(t *testing.T) {
 		t.Fatalf("state = %q, want %q", got, VoteState)
 	}
 
-	// ведущий решил перезапустить раунд прямо из голосования
+	// новый раунд прямо из голосования запрещён
+	if err := f.Trigger(EventStartRound); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("Trigger(start_round) from VoteState: want ErrInvalidTransition, got %v", err)
+	}
+	if got := f.Current(); got != VoteState {
+		t.Fatalf("state = %q, want %q", got, VoteState)
+	}
+
+	// после завершения голосования - можно
+	if err := f.Trigger(EventFinishVote); err != nil {
+		t.Fatalf("Trigger(finish_vote) error: %v", err)
+	}
 	if err := f.Trigger(EventStartRound); err != nil {
-		t.Fatalf("Trigger(start_round) from VoteState error: %v", err)
+		t.Fatalf("Trigger(start_round) after finish_vote error: %v", err)
 	}
 	if got, want := f.Current(), RoundStartState; got != want {
 		t.Fatalf("state = %q, want %q", got, want)

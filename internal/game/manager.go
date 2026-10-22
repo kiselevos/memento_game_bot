@@ -53,6 +53,7 @@ var (
 	ErrLoadTasksFromDB    = fmt.Errorf("game: failed to load tasks from db")
 	ErrLoadTasksLocal     = fmt.Errorf("game: local failed to load tasks")
 	ErrOnlyHost           = fmt.Errorf("game: not host")
+	ErrSessionExists      = fmt.Errorf("game: session already exists")
 )
 
 // Механизм очереди во избежание data race
@@ -98,34 +99,62 @@ func (gm *GameManager) DoAsHost(
 	})
 }
 
-// StartNewGameSession - запускает/перезапускает игру. Все очки стираются.
+// StartNewGameSession - запускает новую игру. Если игра уже идёт - ErrSessionExists.
 func (gm *GameManager) StartNewGameSession(chatID int64, user User) (bool, error) {
+	return gm.startSession(chatID, user, false, false)
+}
+
+// RestartGameSession - перезапускает игру, все очки стираются.
+// Перезапустить может ведущий или админ чата (isChatAdmin), чтобы не зависеть от пропавшего ведущего.
+func (gm *GameManager) RestartGameSession(chatID int64, user User, isChatAdmin bool) (bool, error) {
+	return gm.startSession(chatID, user, true, isChatAdmin)
+}
+
+// startSession - проверка и создание сессии выполняются в очереди чата атомарно,
+// чтобы параллельные /startgame не создали две сессии.
+func (gm *GameManager) startSession(chatID int64, user User, restart, isChatAdmin bool) (bool, error) {
 
 	fallbackUsed := false
 
-	// Достаем вопросы для игровой сессии
-	dbCtx, cancel := gm.dbCtx()
-	taskList, err := gm.tasks.GetActiveTaskList(dbCtx, nil)
-	cancel()
+	err := gm.Do(chatID, func(a *chatActor) error {
 
-	if err != nil || len(taskList) == 0 {
-		taskList, err = tasks.LoadTasksFromFile()
-		if err != nil {
-			return fallbackUsed, fmt.Errorf("%w: %w", ErrLoadTasksLocal, err)
+		if a.session != nil {
+			if !restart {
+				return ErrSessionExists
+			}
+			if a.session.Host.ID != user.ID && !isChatAdmin {
+				return ErrOnlyHost
+			}
+
+			// Закрываем запись старой сессии в БД
+			if a.session.SessionID != 0 {
+				dbCtx, cancel := gm.dbCtx()
+				gm.stats.FinishSessionRecord(dbCtx, a.session.SessionID)
+				cancel()
+			}
 		}
-		fallbackUsed = true
-	}
 
-	tasks.ShuffleTasks(taskList)
+		// Достаем вопросы для игровой сессии
+		dbCtx, cancel := gm.dbCtx()
+		taskList, err := gm.tasks.GetActiveTaskList(dbCtx, nil)
+		cancel()
 
-	// Запись новой игровой сессии в БД
-	dbCtx, cancel = gm.dbCtx()
-	sessionID := gm.stats.CreateSessionRecord(dbCtx, chatID)
-	cancel()
+		if err != nil || len(taskList) == 0 {
+			taskList, err = tasks.LoadTasksFromFile()
+			if err != nil {
+				return fmt.Errorf("%w: %w", ErrLoadTasksLocal, err)
+			}
+			fallbackUsed = true
+		}
 
-	err = gm.Do(chatID, func(a *chatActor) error {
+		tasks.ShuffleTasks(taskList)
 
-		session := &GameSession{
+		// Запись новой игровой сессии в БД
+		dbCtx, cancel = gm.dbCtx()
+		sessionID := gm.stats.CreateSessionRecord(dbCtx, chatID)
+		cancel()
+
+		a.session = &GameSession{
 			SessionID:   sessionID,
 			ChatID:      chatID,
 			FSM:         NewFSM(),
@@ -137,16 +166,10 @@ func (gm *GameManager) StartNewGameSession(chatID int64, user User) (bool, error
 			UserNames: make(map[int64]string),
 			Tasks:     taskList,
 		}
-
-		a.session = session
 		return nil
 	})
 
-	if err != nil {
-		return fallbackUsed, err
-	}
-
-	return fallbackUsed, nil
+	return fallbackUsed, err
 }
 
 // CheckFirstGame - Проверка на первую игру в группе.
@@ -306,11 +329,27 @@ func (gm *GameManager) RegisterVote(chatID int64, voter *User, photoNum int) (*V
 
 // Закончить голосование и получить очки
 func (gm *GameManager) FinishVoting(chatID, userID int64) ([]PlayerScore, error) {
+	scores, _, err := gm.finishVoting(chatID, userID, false)
+	return scores, err
+}
 
-	var scores []PlayerScore
-	var usersIDs []int64
+// FinishVotingIfActive - завершает голосование, если оно идёт. finished=false, если голосования не было.
+func (gm *GameManager) FinishVotingIfActive(chatID, userID int64) (scores []PlayerScore, finished bool, err error) {
+	return gm.finishVoting(chatID, userID, true)
+}
+
+func (gm *GameManager) finishVoting(chatID, userID int64, onlyIfActive bool) ([]PlayerScore, bool, error) {
+
+	var (
+		scores   []PlayerScore
+		usersIDs []int64
+		finished bool
+	)
 
 	err := gm.DoAsHost(chatID, userID, func(s *GameSession) error {
+		if onlyIfActive && s.FSM.Current() != VoteState {
+			return nil
+		}
 		if err := s.FinishVoting(); err != nil {
 			if errors.Is(err, ErrInvalidTransition) {
 				return fmt.Errorf("%w: %v", ErrWrongState, err)
@@ -319,16 +358,17 @@ func (gm *GameManager) FinishVoting(chatID, userID int64) ([]PlayerScore, error)
 		}
 		usersIDs = s.GetPlayersIDs()
 		scores = s.RoundScore()
+		finished = true
 		return nil
 	})
 
-	if err == nil {
+	if err == nil && finished {
 		dbCtx, cancel := gm.dbCtx()
 		gm.stats.UsersVotesStatsUpdate(dbCtx, scores, usersIDs)
 		cancel()
 	}
 
-	return scores, err
+	return scores, finished, err
 }
 
 // Сохранеям в сессии фото msg_id для последующего удаления

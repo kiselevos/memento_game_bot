@@ -95,14 +95,19 @@ func (fh *FeedbackHandlers) HandelCancelFeedback(c telebot.Context) error {
 
 func (fh *FeedbackHandlers) HandelFeedbackText(c telebot.Context) error {
 
-	userID := c.Sender().ID
+	// Отзыв принимаем только в личке, иначе перехватим сообщение из группы
+	if c.Chat().Type != telebot.ChatPrivate {
+		return nil
+	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	userID := c.Sender().ID
 
 	if !fh.FeedbackManager.IsWaitingFeedback(userID) {
 		return nil
 	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 
 	fh.FeedbackManager.CancelFeedback(userID)
 

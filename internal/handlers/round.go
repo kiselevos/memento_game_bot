@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 
 	messages "github.com/kiselevos/memento_game_bot/assets"
@@ -18,6 +19,7 @@ type RoundHandlers struct {
 	GameManager *game.GameManager
 
 	GameHandlers *GameHandlers
+	VoteHandlers *VoteHandlers
 
 	StartRoundBtn telebot.InlineButton
 }
@@ -64,6 +66,15 @@ func (rh *RoundHandlers) HandleStartRound(c telebot.Context) error {
 	markup := &telebot.ReplyMarkup{}
 	markup.InlineKeyboard = [][]telebot.InlineButton{{rh.GameHandlers.StartGameBtn}}
 
+	// Если идёт голосование - завершаем его и показываем итоги, чтобы не терять очки
+	scores, finished, err := rh.GameManager.FinishVotingIfActive(chatID, c.Sender().ID)
+	if err != nil && !errors.Is(err, game.ErrNoSession) {
+		log.Warn("auto finish voting failed", "err", err)
+	}
+	if finished {
+		rh.VoteHandlers.publishRoundResults(chatID, scores, nil)
+	}
+
 	round, task, err := rh.GameManager.StartNewRound(chatID, c.Sender().ID)
 	if err != nil {
 		switch {
@@ -75,7 +86,7 @@ func (rh *RoundHandlers) HandleStartRound(c telebot.Context) error {
 			return rh.GameHandlers.HandleEndGame(c)
 
 		case errors.Is(err, game.ErrWrongState):
-			return c.Send(messages.RoundAlreadyStarted, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
+			return c.Send(messages.FinishVoteFirst, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
 
 		case errors.Is(err, game.ErrOnlyHost):
 			text := fmt.Sprintf(messages.OnlyHostRules)
@@ -96,7 +107,7 @@ func (rh *RoundHandlers) HandleStartRound(c telebot.Context) error {
 	}
 
 	roundMsg := fmt.Sprintf(messages.RoundStartedMessage, round)
-	text := roundMsg + "\n<b>" + task + "</b>"
+	text := roundMsg + "\n<b>" + html.EscapeString(task) + "</b>"
 
 	btn := rh.StartRoundBtn
 	btn.Text = "🔁 Поменять задание"

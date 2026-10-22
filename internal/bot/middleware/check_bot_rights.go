@@ -34,3 +34,19 @@ func CheckBotAdminRights(c telebot.Context, botUser *telebot.User, bot botinterf
 
 	return nil
 }
+
+// IsChatAdmin - является ли отправитель админом или создателем чата
+func IsChatAdmin(c telebot.Context, bot botinterface.BotInterface) (bool, error) {
+	chat := c.Chat()
+
+	if chat.Type == telebot.ChatPrivate {
+		return false, nil
+	}
+
+	member, err := bot.ChatMemberOf(chat, c.Sender())
+	if err != nil {
+		return false, fmt.Errorf("%w: %v", ErrBotStatusUnavailable, err)
+	}
+
+	return member.Role == telebot.Administrator || member.Role == telebot.Creator, nil
+}

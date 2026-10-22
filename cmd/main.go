@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -70,15 +71,15 @@ func main() {
 				}
 			}
 
-			l.Error("telebot handler failed", "err", err)
+			l.Error("telebot handler failed", "err", redactToken(err, conf.TG.Token))
 
-			logging.Notify(slog.LevelError, "telebot handler failed", "err", err)
+			logging.Notify(slog.LevelError, "telebot handler failed", "err", redactToken(err, conf.TG.Token))
 		},
 	}
 
 	b, err := tb.NewBot(pref)
 	if err != nil {
-		log.Error("startup failed: create bot", "err", err)
+		log.Error("startup failed: create bot", "err", redactToken(err, conf.TG.Token))
 		os.Exit(1)
 	}
 
@@ -126,4 +127,15 @@ func main() {
 	}
 
 	log.Info("shutdown completed")
+}
+
+// redactToken убирает токен бота из текста ошибки перед логированием.
+func redactToken(err error, token string) string {
+	if err == nil {
+		return ""
+	}
+	if token == "" {
+		return err.Error()
+	}
+	return strings.ReplaceAll(err.Error(), token, "<TOKEN>")
 }

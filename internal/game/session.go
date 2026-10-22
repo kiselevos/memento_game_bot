@@ -115,6 +115,16 @@ func (s *GameSession) StartNewRound() (prevTaskID int64, countPhoto int, task mo
 
 	newTask := models.Task{}
 
+	// Сначала проверяем переход и наличие заданий, чтобы при ошибке не менять состояние
+	if !s.FSM.CanTrigger(EventStartRound) {
+		return prevTaskID, 0, newTask, fmt.Errorf("start new round: %w: %s --(%s)--> ?",
+			ErrInvalidTransition, s.FSM.Current(), EventStartRound)
+	}
+
+	if len(s.Tasks) == 0 {
+		return prevTaskID, countPhoto, newTask, ErrNoTasksLeft
+	}
+
 	if err := s.FSM.Trigger(EventStartRound); err != nil {
 		return prevTaskID, 0, newTask, fmt.Errorf("start new round: %w", err)
 	}

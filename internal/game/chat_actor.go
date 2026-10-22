@@ -1,5 +1,13 @@
 package game
 
+import (
+	"fmt"
+	"log/slog"
+	"runtime/debug"
+
+	"github.com/kiselevos/memento_game_bot/internal/logging"
+)
+
 type chatActor struct {
 	chatID  int64
 	inbox   chan actorMsg
@@ -18,8 +26,24 @@ func newChatActor(chatID int64) *chatActor {
 	}
 	go func() {
 		for m := range a.inbox {
-			m.reply <- m.fn(a)
+			m.reply <- a.run(m.fn)
 		}
 	}()
 	return a
+}
+
+// run - выполняет fn, превращая панику в ошибку, чтобы не уронить весь бот.
+func (a *chatActor) run(fn func(a *chatActor) error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Default().Error("panic in chat actor",
+				"chat_id", a.chatID,
+				"panic", r,
+				"stack", string(debug.Stack()),
+			)
+			logging.Notify(slog.LevelError, "panic in chat actor", "chat_id", a.chatID, "panic", r)
+			err = fmt.Errorf("%w: panic: %v", ErrInvariantViolation, r)
+		}
+	}()
+	return fn(a)
 }

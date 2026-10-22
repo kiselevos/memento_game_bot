@@ -3,21 +3,16 @@ package tasks
 import (
 	"encoding/json"
 	"math/rand"
-	"os"
 
+	messages "github.com/kiselevos/memento_game_bot/assets"
 	"github.com/kiselevos/memento_game_bot/internal/models"
 )
 
 func LoadTasksFromFile() ([]models.Task, error) {
 
-	data, err := os.ReadFile("./assets/tasks.json")
-	if err != nil {
-		return nil, err
-	}
-
 	var tasks []models.Task
 
-	err = json.Unmarshal(data, &tasks)
+	err := json.Unmarshal(messages.TasksJSON, &tasks)
 	if err != nil {
 		return nil, err
 	}

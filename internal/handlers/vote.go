@@ -144,7 +144,16 @@ func (vh *VoteHandlers) StartVote(c telebot.Context) error {
 	markup := &telebot.ReplyMarkup{}
 	markup.InlineKeyboard = [][]telebot.InlineButton{{vh.FinishVoteBtn}}
 
-	return c.Send(messages.VoitingMessage, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
+	msg, err = vh.Bot.Send(c.Chat(), messages.VoitingMessage, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
+	if err != nil {
+		return err
+	}
+
+	// Сохраняем, чтобы удалить кнопку "Завершить голосование", если голосование завершится автоматически
+	if msg != nil {
+		vh.GameManager.SaveSystemMsgID(chatID, msg.ID)
+	}
+	return nil
 }
 
 func (vh *VoteHandlers) HandleVoteCallback(c telebot.Context) error {
@@ -227,6 +236,16 @@ func (vh *VoteHandlers) HandleFinishVote(c telebot.Context) error {
 		}
 	}
 
+	markup := &telebot.ReplyMarkup{}
+	markup.InlineKeyboard = [][]telebot.InlineButton{{vh.RoundHandlers.StartRoundBtn}}
+
+	vh.publishRoundResults(chatID, scores, markup)
+	return nil
+}
+
+// publishRoundResults - чистит сообщения раунда и публикует итоги голосования.
+// markup может быть nil, если кнопки под итогами не нужны.
+func (vh *VoteHandlers) publishRoundResults(chatID int64, scores []game.PlayerScore, markup *telebot.ReplyMarkup) {
 	// CleanUP systemd message
 	cleanID, err := vh.GameManager.PopMsgIDs(chatID)
 	if err == nil {
@@ -238,14 +257,15 @@ func (vh *VoteHandlers) HandleFinishVote(c telebot.Context) error {
 		result = bot.RenderScore(bot.RoundScore, scores)
 	}
 
-	markup := &telebot.ReplyMarkup{}
-	markup.InlineKeyboard = [][]telebot.InlineButton{{vh.RoundHandlers.StartRoundBtn}}
-
-	if vh.Bot != nil {
-		vh.Bot.Send(&telebot.Chat{ID: chatID}, result, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
+	if vh.Bot == nil {
+		return
 	}
 
-	return nil
+	opts := []interface{}{&telebot.SendOptions{ParseMode: telebot.ModeHTML}}
+	if markup != nil {
+		opts = append(opts, markup)
+	}
+	vh.Bot.Send(&telebot.Chat{ID: chatID}, result, opts...)
 }
 
 func (vh *VoteHandlers) cleanupRoundArtifacts(chatID int64, cleanID game.CleanupIDs) {

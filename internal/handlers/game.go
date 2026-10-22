@@ -99,37 +99,54 @@ func (gh *GameHandlers) StartGame(c telebot.Context) error {
 	chatID := c.Chat().ID
 	user := game.GetUserFromTelebot(c.Sender())
 
-	var hostName string
+	// Игра уже идёт - предлагаем перезапуск
+	if gh.sessionExists(chatID) {
+		return gh.sendRestartPrompt(c, chatID)
+	}
+
+	if gh.GameManager.CheckFirstGame(chatID) {
+		if gh.Bot != nil {
+			gh.Bot.Send(&telebot.Chat{ID: chatID}, messages.WelcomeGroupMessage, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
+			bot.WaitingAnimation(c, gh.Bot, 5)
+		}
+	}
+
+	markup := &telebot.ReplyMarkup{}
+	markup.InlineKeyboard = [][]telebot.InlineButton{{gh.RoundHandlers.StartRoundBtn}}
+
+	text := fmt.Sprintf(messages.GameStartedWithHost, game.DisplayNameHTML(&user))
+
+	fallbackUsed, err := gh.GameManager.StartNewGameSession(chatID, user)
+	if err != nil {
+		// Кто-то успел запустить игру раньше
+		if errors.Is(err, game.ErrSessionExists) {
+			return gh.sendRestartPrompt(c, chatID)
+		}
+		_ = c.Send(messages.ErrorMessagesForUser, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
+		return err
+	}
+
+	if fallbackUsed {
+		gh.notifyDBFallback(chatID, user.ID, "start_game")
+	}
+
+	return c.Send(text, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
+}
+
+func (gh *GameHandlers) sessionExists(chatID int64) bool {
 	err := gh.GameManager.DoWithSession(chatID, func(s *game.GameSession) error {
-		hostName = s.Host.FirstName
 		return nil
 	})
+	return err == nil
+}
 
-	if err != nil {
-		if gh.GameManager.CheckFirstGame(chatID) {
-			if gh.Bot != nil {
-				gh.Bot.Send(&telebot.Chat{ID: chatID}, messages.WelcomeGroupMessage, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
-				bot.WaitingAnimation(c, gh.Bot, 5)
-			}
-		}
-
-		markup := &telebot.ReplyMarkup{}
-		markup.InlineKeyboard = [][]telebot.InlineButton{{gh.RoundHandlers.StartRoundBtn}}
-
-		text := fmt.Sprintf(messages.GameStartedWithHost, game.DisplayNameHTML(&user))
-
-		fallbackUsed, err := gh.GameManager.StartNewGameSession(chatID, user)
-		if err != nil {
-			_ = c.Send(messages.ErrorMessagesForUser, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
-			return err
-		}
-
-		if fallbackUsed {
-			gh.notifyDBFallback(chatID, user.ID, "start_game")
-		}
-
-		return c.Send(text, &telebot.SendOptions{ParseMode: telebot.ModeHTML}, markup)
-	}
+// sendRestartPrompt - предложение перезапустить текущую игру
+func (gh *GameHandlers) sendRestartPrompt(c telebot.Context, chatID int64) error {
+	var hostName string
+	_ = gh.GameManager.DoWithSession(chatID, func(s *game.GameSession) error {
+		hostName = game.DisplayNameHTML(&s.Host)
+		return nil
+	})
 
 	markup := &telebot.ReplyMarkup{}
 	markup.InlineKeyboard = [][]telebot.InlineButton{
@@ -143,18 +160,31 @@ func (gh *GameHandlers) StartGame(c telebot.Context) error {
 
 // Подтверждение при рестарте.
 func (gh *GameHandlers) ConfirmNewGame(c telebot.Context) error {
-	if c.Callback() != nil {
-		_ = c.Respond(&telebot.CallbackResponse{Text: messages.RestartGameMsg})
-	}
-
 	chatID := c.Chat().ID
 	user := game.GetUserFromTelebot(c.Sender())
 
-	fallbackUsed, err := gh.GameManager.StartNewGameSession(chatID, user)
+	fallbackUsed, err := gh.GameManager.RestartGameSession(chatID, user, false)
+
+	// Не ведущий - проверяем, админ ли он, чтобы чат не зависел от пропавшего ведущего
+	if errors.Is(err, game.ErrOnlyHost) {
+		isAdmin, adminErr := middleware.IsChatAdmin(c, gh.Bot)
+		if adminErr != nil {
+			slog.Default().Warn("cannot check chat admin", "chat_id", chatID, "user_id", user.ID, "err", adminErr)
+		}
+		if !isAdmin {
+			_ = c.Respond(&telebot.CallbackResponse{Text: messages.OnlyHostOrAdminRestart})
+			return nil
+		}
+		fallbackUsed, err = gh.GameManager.RestartGameSession(chatID, user, true)
+	}
+
 	if err != nil {
+		_ = c.Respond()
 		_ = c.Send(messages.ErrorMessagesForUser, &telebot.SendOptions{ParseMode: telebot.ModeHTML})
 		return err // OnError -> Notify
 	}
+
+	_ = c.Respond(&telebot.CallbackResponse{Text: messages.RestartGameMsg})
 
 	if fallbackUsed {
 		gh.notifyDBFallback(chatID, user.ID, "start_game")
