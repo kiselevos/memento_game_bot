@@ -1,4 +1,4 @@
-FROM golang:1.25-alpine AS builder
+FROM golang:1.26-alpine AS builder
 
 WORKDIR /src
 RUN apk add --no-cache ca-certificates git
@@ -12,10 +12,13 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -trimpath -ldflags="-s -w" -o /out/app ${APP_PATH}
 
 
-FROM alpine:3.20
+FROM alpine:3.24
 WORKDIR /app
 RUN apk add --no-cache ca-certificates tzdata
 
 COPY --from=builder /out/app /app/app
+
+# Боту не нужны права root
+USER nobody
 
 ENTRYPOINT ["/app/app"]

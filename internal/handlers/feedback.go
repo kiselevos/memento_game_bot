@@ -15,6 +15,9 @@ import (
 	"gopkg.in/telebot.v3"
 )
 
+// maxAdminFeedback - сколько символов отзыва пересылаем админу
+const maxAdminFeedback = 1900
+
 type FeedbackHandlers struct {
 	Bot             botinterface.BotInterface
 	FeedbackManager *feedback.FeedbackManager
@@ -73,9 +76,11 @@ func (fh *FeedbackHandlers) SendFeedbackInstructions(c telebot.Context) error {
 
 	userID := c.Sender().ID
 
-	fh.FeedbackManager.StartFeedback(userID)
-
 	m := msgs(fh.Langs, c)
+
+	if !fh.FeedbackManager.StartFeedback(userID) {
+		return c.Send(m.FeedbackLimit, htmlOpts)
+	}
 
 	return c.Send(m.AboutFeedback, htmlOpts, keyboard([]telebot.InlineButton{btn(uniqCancelFeedback, m.BtnCancelFeedback)}))
 }
@@ -102,14 +107,12 @@ func (fh *FeedbackHandlers) HandleFeedbackText(c telebot.Context) error {
 
 	userID := c.Sender().ID
 
-	if !fh.FeedbackManager.IsWaitingFeedback(userID) {
+	if !fh.FeedbackManager.AcceptFeedback(userID) {
 		return nil
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-
-	fh.FeedbackManager.CancelFeedback(userID)
 
 	// Ответ юзеру с боагодарностью за feedback
 	_ = c.Send(msgs(fh.Langs, c).ThanksFeedbackMessage, htmlOpts)
@@ -117,6 +120,11 @@ func (fh *FeedbackHandlers) HandleFeedbackText(c telebot.Context) error {
 	msg := strings.TrimSpace(c.Text())
 	if msg != "" {
 		_ = fh.feedbackRepo.Create(ctx, userID, c.Sender().Username, c.Sender().FirstName, msg)
+	}
+
+	// У Telegram предел 4096 символов на сообщение. Полный текст отзыва есть в БД.
+	if r := []rune(msg); len(r) > maxAdminFeedback {
+		msg = string(r[:maxAdminFeedback]) + "…"
 	}
 
 	for _, adminID := range fh.AdminsID {

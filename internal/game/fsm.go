@@ -18,6 +18,7 @@ const (
 	EventStartRound Event = "start_round"
 	EventStartVote  Event = "start_vote"
 	EventFinishVote Event = "finish_vote"
+	EventCloseRound Event = "close_round" // раунд бросили, фото не показываем
 )
 
 type FSM struct {
@@ -35,6 +36,7 @@ func NewFSM() *FSM {
 			RoundStartState: {
 				EventStartRound: RoundStartState,
 				EventStartVote:  VoteState,
+				EventCloseRound: WaitingState,
 			},
 			// Новый раунд только после завершения голосования, иначе теряются очки и статистика
 			VoteState: {

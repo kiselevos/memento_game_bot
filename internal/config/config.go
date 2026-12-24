@@ -39,6 +39,7 @@ type AdminsConfig struct {
 type BotConfig struct {
 	DropOldMessagesAfter time.Duration
 	FeedbackTTL          time.Duration
+	RoundIdle            time.Duration
 }
 
 type LogConfig struct {
@@ -79,6 +80,7 @@ func GetBotConfig() BotConfig {
 	return BotConfig{
 		DropOldMessagesAfter: envDuration("BOT_DROP_OLD_TIMEOUT", 10*time.Second),
 		FeedbackTTL:          envDuration("BOT_FEEDBACK_TTL", 10*time.Minute),
+		RoundIdle:            envDuration("BOT_ROUND_IDLE", 3*time.Hour),
 	}
 }
 

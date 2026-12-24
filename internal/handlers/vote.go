@@ -274,3 +274,25 @@ func (vh *VoteHandlers) cleanupRoundArtifacts(chatID int64, cleanID game.Cleanup
 		vh.Bot.Delete(m)
 	}
 }
+
+// NotifyRoundExpired - раунд закрылся сам: убираем его кнопки и без звука присылаем счёт.
+// Собранные, но не показанные фото никто не увидит.
+func (vh *VoteHandlers) NotifyRoundExpired(round game.ExpiredRound) {
+	vh.cleanupRoundArtifacts(round.ChatID, round.Cleanup)
+
+	m := i18n.T(vh.Langs.Get(round.ChatID, ""))
+
+	text := m.RoundExpired
+	if len(round.Scores) > 0 {
+		text += "\n\n" + bot.RenderScore(m, m.GameScoreTitle, round.Scores, false)
+	}
+
+	_, err := vh.Bot.Send(&telebot.Chat{ID: round.ChatID}, text, &telebot.SendOptions{
+		ParseMode:           telebot.ModeHTML,
+		DisableNotification: true,
+		ReplyMarkup:         keyboard([]telebot.InlineButton{startRoundBtn(m), endGameBtn(m)}),
+	})
+	if err != nil {
+		slog.Default().Warn("round expired message not sent", "chat_id", round.ChatID, "err", err)
+	}
+}

@@ -3,6 +3,7 @@ package logging
 import (
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,6 +44,8 @@ func (n *Notifier) Notify(level slog.Level, msg string, attrs ...any) {
 	for i := 0; i+1 < len(attrs); i += 2 {
 		text += fmt.Sprintf("\n%v=%v", attrs[i], attrs[i+1])
 	}
+
+	text = strings.ReplaceAll(text, n.Bot.Token, "<TOKEN>")
 
 	_, _ = n.Bot.Send(&tb.User{ID: n.AdminIDs[0]}, text)
 }

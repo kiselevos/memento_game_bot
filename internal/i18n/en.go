@@ -38,6 +38,8 @@ Feedback and ideas for new tasks are always welcome.`,
 
 	RoundStartedMessage: `🎲 Round %d has started!`,
 
+	RoundExpired: `🌙 Time ran out, so the round was closed.`,
+
 	GameStartedWithHost: `🎉 <b>A new game has started!</b>
 
 👑 Tonight's host: <b>%s</b>
@@ -116,6 +118,7 @@ To leave feedback, open a private chat with the bot using the button below.`,
 
 	FeedbackCancelledAlert: `Feedback cancelled.`,
 	FeedbackCancelled:      `Feedback has been cancelled.`,
+	FeedbackLimit:          `🙏 Thanks, that's a lot of feedback! You can send more a bit later.`,
 
 	// Language
 	LanguagePrompt:          `🌐 Выберите язык / Choose language`,
@@ -132,6 +135,7 @@ To leave feedback, open a private chat with the bot using the button below.`,
 	BtnStartVote:      "Start voting",
 	BtnFinishVote:     "Finish voting",
 	BtnVoteFor:        "Vote for photo #%d",
+	BtnEndGame:        "End game",
 	BtnFeedback:       "Leave feedback",
 	BtnCancelFeedback: "Cancel",
 

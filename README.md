@@ -1,7 +1,7 @@
 # 📸 Memento Game Bot
 
 [![CI](https://github.com/kiselevos/memento_game_bot/actions/workflows/ci.yaml/badge.svg?branch=bot/V2)](https://github.com/kiselevos/memento_game_bot/actions/workflows/ci.yaml)
-![Go](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go)
+![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql)
 
 **English** | [Русский](README.ru.md)
@@ -18,7 +18,7 @@ This is a pet project that runs in production. It focuses on clean layering, exp
 
 ## Tech stack
 
-- **Go 1.25**
+- **Go 1.26**
 - **Telebot v3** for the Telegram Bot API (long polling)
 - **PostgreSQL 16** through `database/sql` and the **pgx** driver, with hand-written SQL and no ORM
 - **goose** for SQL migrations
@@ -47,6 +47,7 @@ stateDiagram-v2
     round_start --> round_start: /newround (change task)
     round_start --> voting: /vote
     voting --> waiting: /finishvote
+    round_start --> waiting: 3h of silence
     voting --> round_start: /newround (auto-finishes voting)
 ```
 
@@ -56,6 +57,8 @@ stateDiagram-v2
 4. `/vote`: the bot shows all photos in random order with vote buttons. You can't vote for your own photo.
 5. `/finishvote`: round results, then the next round.
 6. `/endgame`: the final score.
+
+If everyone leaves mid-round, the round closes itself after 3 hours of silence. Unshown photos stay unseen, and the bot quietly posts the current score. The host can still continue. If nobody does, the game ends a day later.
 
 ## Commands
 
@@ -100,6 +103,7 @@ cp .env.example .env
 | `LOG_LEVEL`            | no       | `info`      | `debug` / `info` / `warn` / `error`                        |
 | `BOT_DROP_OLD_TIMEOUT` | no       | `10s`       | Ignore messages older than this (e.g. after a restart)     |
 | `BOT_FEEDBACK_TTL`     | no       | `10m`       | How long the bot waits for a feedback message              |
+| `BOT_ROUND_IDLE`       | no       | `3h`        | An open round closes itself after this long with no game activity |
 | `DB_MAX_ATTEMPTS`, `DB_DELAY_CONNECTION` | no | `5`, `2s` | DB connection retry policy                      |
 
 ### 3. Start PostgreSQL and run migrations

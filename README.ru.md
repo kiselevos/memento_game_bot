@@ -1,7 +1,7 @@
 # 📸 Memento Game Bot
 
 [![CI](https://github.com/kiselevos/memento_game_bot/actions/workflows/ci.yaml/badge.svg?branch=bot/V2)](https://github.com/kiselevos/memento_game_bot/actions/workflows/ci.yaml)
-![Go](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go)
+![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql)
 
 [English](README.md) | **Русский**
@@ -18,7 +18,7 @@ Pet-проект, работающий в проде. Фокус на чисты
 
 ## Технологический стек
 
-- **Go 1.25**
+- **Go 1.26**
 - **Telebot v3** — работа с Telegram Bot API (long polling)
 - **PostgreSQL 16** через `database/sql` и драйвер **pgx**, SQL написан вручную, без ORM
 - **goose** — SQL-миграции
@@ -47,6 +47,7 @@ stateDiagram-v2
     round_start --> round_start: /newround (сменить задание)
     round_start --> voting: /vote
     voting --> waiting: /finishvote
+    round_start --> waiting: 3 часа тишины
     voting --> round_start: /newround (голосование завершается автоматически)
 ```
 
@@ -56,6 +57,8 @@ stateDiagram-v2
 4. `/vote`: бот показывает все фото в случайном порядке с кнопками голосования. За своё фото голосовать нельзя.
 5. `/finishvote`: результаты раунда, дальше новый раунд.
 6. `/endgame`: финальный счёт.
+
+Если все разошлись посреди раунда, через 3 часа тишины он закроется сам. Непоказанные фото никто не увидит, а бот без звука пришлёт текущий счёт. Ведущий может продолжить игру. Если этого не сделать, ещё через сутки она завершится.
 
 ## Команды
 
@@ -100,6 +103,7 @@ cp .env.example .env
 | `LOG_LEVEL`            | нет         | `info`       | `debug` / `info` / `warn` / `error`                       |
 | `BOT_DROP_OLD_TIMEOUT` | нет         | `10s`        | Игнорировать сообщения старше этого значения (например, после рестарта) |
 | `BOT_FEEDBACK_TTL`     | нет         | `10m`        | Сколько бот ждёт текст отзыва                             |
+| `BOT_ROUND_IDLE`       | нет         | `3h`         | Через сколько тишины в игре открытый раунд закроется сам  |
 | `DB_MAX_ATTEMPTS`, `DB_DELAY_CONNECTION` | нет | `5`, `2s` | Политика ретраев подключения к БД                |
 
 ### 3. Поднимите PostgreSQL и примените миграции

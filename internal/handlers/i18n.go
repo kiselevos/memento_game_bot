@@ -19,6 +19,7 @@ const (
 	uniqStartVote      = "start_vote"
 	uniqFinishVote     = "finish_vote"
 	uniqVote           = "vote"
+	uniqEndGame        = "end_game"
 	uniqCancelFeedback = "cancel_feedback"
 	uniqSetLang        = "set_lang"
 )
@@ -73,6 +74,10 @@ func startVoteBtn(m *i18n.Messages) telebot.InlineButton {
 
 func finishVoteBtn(m *i18n.Messages) telebot.InlineButton {
 	return btn(uniqFinishVote, m.BtnFinishVote)
+}
+
+func endGameBtn(m *i18n.Messages) telebot.InlineButton {
+	return btn(uniqEndGame, m.BtnEndGame)
 }
 
 func voteBtn(m *i18n.Messages, photoNum int) telebot.InlineButton {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 
 	"github.com/kiselevos/memento_game_bot/internal/bot"
 	"github.com/kiselevos/memento_game_bot/internal/bot/middleware"
@@ -23,6 +24,8 @@ type GameHandlers struct {
 	Langs       *chatlang.Service
 
 	FeedbackHandlers *FeedbackHandlers
+
+	starting sync.Map // чаты, где прямо сейчас запускается игра
 }
 
 func NewGameHandlers(bot botinterface.BotInterface, gm *game.GameManager, botInfo *telebot.User, langs *chatlang.Service) *GameHandlers {
@@ -40,6 +43,7 @@ func (gh *GameHandlers) Register() {
 	gh.Bot.Handle("/startgame", gh.StartGame)
 	gh.Bot.Handle("/endgame", gh.HandleEndGame, middleware.OnlyHost(gh.GameManager, gh.Langs))
 
+	gh.Bot.Handle(&telebot.InlineButton{Unique: uniqEndGame}, gh.HandleEndGame, middleware.OnlyHost(gh.GameManager, gh.Langs))
 	gh.Bot.Handle(&telebot.InlineButton{Unique: uniqStartGame}, gh.StartGame)
 	gh.Bot.Handle(&telebot.InlineButton{Unique: uniqConfirmRestart}, gh.ConfirmNewGame)
 	gh.Bot.Handle(&telebot.InlineButton{Unique: uniqCancelRestart}, gh.CancelRestart)
@@ -85,6 +89,12 @@ func (gh *GameHandlers) StartGame(c telebot.Context) error {
 
 	chatID := c.Chat().ID
 	user := game.GetUserFromTelebot(c.Sender())
+
+	// Повторные /startgame, пока идёт приветствие, пропускаем
+	if _, busy := gh.starting.LoadOrStore(chatID, true); busy {
+		return nil
+	}
+	defer gh.starting.Delete(chatID)
 
 	// Игра уже идёт - предлагаем перезапуск
 	if gh.sessionExists(chatID) {
@@ -218,6 +228,12 @@ func (gh *GameHandlers) CancelRestart(c telebot.Context) error {
 func (gh *GameHandlers) HandleEndGame(c telebot.Context) error {
 	chatID := c.Chat().ID
 	m := msgs(gh.Langs, c)
+
+	// Нажали «Завершить игру» под сообщением: кнопки больше не нужны
+	if c.Callback() != nil {
+		_ = c.Respond()
+		_, _ = gh.Bot.EditReplyMarkup(c.Message(), &telebot.ReplyMarkup{})
+	}
 
 	markup := keyboard([]telebot.InlineButton{startGameBtn(m)})
 

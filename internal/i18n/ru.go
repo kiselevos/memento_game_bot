@@ -38,6 +38,8 @@ var ru = Messages{
 
 	RoundStartedMessage: `🎲 Раунд %d начался!`,
 
+	RoundExpired: `🌙 По истечении времени раунд был закрыт.`,
+
 	GameStartedWithHost: `🎉 <b>Новая игра начата!</b>
 
 👑 Сегодняшний ведущий: <b>%s</b>
@@ -116,6 +118,7 @@ Memento, это игра для видеозвонков,
 
 	FeedbackCancelledAlert: `Отзыв отменён.`,
 	FeedbackCancelled:      `Отправка отзыва отменена.`,
+	FeedbackLimit:          `🙏 Спасибо, отзывов уже много! Следующий можно отправить чуть позже.`,
 
 	// Language
 	LanguagePrompt:          `🌐 Выберите язык / Choose language`,
@@ -132,6 +135,7 @@ Memento, это игра для видеозвонков,
 	BtnStartVote:      "Начать голосование",
 	BtnFinishVote:     "Завершить голосование",
 	BtnVoteFor:        "Голосовать за фото №%d",
+	BtnEndGame:        "Завершить игру",
 	BtnFeedback:       "Оставить отзыв",
 	BtnCancelFeedback: "Отменить отзыв",
 

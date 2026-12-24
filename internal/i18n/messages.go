@@ -22,6 +22,7 @@ type Messages struct {
 	FinishVoteFirst        string
 	FinishGameMessage      string
 	RoundStartedMessage    string // %d - номер раунда
+	RoundExpired           string // раунд закрыт сам: все разошлись
 	GameStartedWithHost    string // %s - ведущий
 	WelcomeSingleMessage   string
 	WelcomeGroupMessage    string
@@ -53,6 +54,7 @@ type Messages struct {
 	StartFeedbackMessage   string
 	FeedbackCancelledAlert string
 	FeedbackCancelled      string
+	FeedbackLimit          string
 
 	// Language
 	LanguagePrompt          string
@@ -69,6 +71,7 @@ type Messages struct {
 	BtnStartVote      string
 	BtnFinishVote     string
 	BtnVoteFor        string // %d - номер фото
+	BtnEndGame        string
 	BtnFeedback       string
 	BtnCancelFeedback string
 

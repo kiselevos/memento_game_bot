@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand"
 	"sort"
+	"time"
 
 	"github.com/kiselevos/memento_game_bot/internal/i18n"
 	"github.com/kiselevos/memento_game_bot/internal/models"
@@ -22,6 +23,8 @@ type GameSession struct {
 	Tasks       []models.Task    // Задания для данной игры
 	Lang        i18n.Lang        // Язык заданий этой игры
 	IntroMsgID  int              // Сообщение «Новая игра начата» - для замены при смене языка
+
+	LastActivity time.Time // Последнее действие в игре: раунд, фото, голос, счёт
 
 	// Обнуляющиеся при новом раунде
 

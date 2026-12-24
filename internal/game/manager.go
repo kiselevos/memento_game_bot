@@ -64,11 +64,22 @@ func (gm *GameManager) Do(chatID int64, fn func(a *chatActor) error) error {
 		a = newChatActor(chatID)
 		gm.actors[chatID] = a
 	}
+	a.pending++
 	gm.mu.Unlock()
 
 	reply := make(chan error, 1)
 	a.inbox <- actorMsg{fn: fn, reply: reply}
-	return <-reply
+	err := <-reply
+
+	// Игры в чате нет и никто не ждёт - освобождаем память
+	gm.mu.Lock()
+	defer gm.mu.Unlock()
+	a.pending--
+	if a.pending == 0 && a.session == nil {
+		delete(gm.actors, chatID)
+		close(a.inbox)
+	}
+	return err
 }
 
 // Чтобы не тянуть sessions в handlers
@@ -95,6 +106,7 @@ func (gm *GameManager) DoAsHost(
 			return ErrOnlyHost
 		}
 
+		a.session.touch()
 		return fn(a.session)
 	})
 }
@@ -158,6 +170,8 @@ func (gm *GameManager) startSession(chatID int64, user User, lang i18n.Lang, res
 			UserNames: make(map[int64]string),
 			Tasks:     taskList,
 			Lang:      lang,
+
+			LastActivity: time.Now(),
 		}
 		return nil
 	})
@@ -316,6 +330,7 @@ func (gm *GameManager) SubmitPhoto(chatID int64, user *User, fileID string) (use
 			sessionID = s.SessionID
 		}
 
+		s.touch()
 		replaced = s.TakePhoto(user, fileID)
 		userName = s.GetUserName(user.ID)
 		return nil
@@ -372,6 +387,7 @@ func (gm *GameManager) RegisterVote(chatID int64, voter *User, photoNum int) (*V
 		var err error
 		outcome, err = s.RegisterVote(voter, photoNum)
 		if outcome == VoteAccepted {
+			s.touch()
 			// Голосовать можно и без своего фото - тогда имени в сессии нет
 			voterName = s.GetUserName(voter.ID)
 			if voterName == "" {
@@ -457,21 +473,23 @@ type CleanupIDs struct {
 	SystemMsgIDs    []int
 }
 
+// popMsgIDs - забирает накопленные msg_id, повторно они не вернутся
+func (s *GameSession) popMsgIDs() CleanupIDs {
+	out := CleanupIDs{SystemMsgIDs: s.SystemMsgIDs}
+	for _, msgID := range s.VotePhotoMsgIDs {
+		out.VotePhotoMsgIDs = append(out.VotePhotoMsgIDs, msgID)
+	}
+	s.VotePhotoMsgIDs = nil
+	s.SystemMsgIDs = nil
+	return out
+}
+
 // Получаем photo_id для удаления
 func (gm *GameManager) PopMsgIDs(chatID int64) (CleanupIDs, error) {
 	var out CleanupIDs
 
 	err := gm.DoWithSession(chatID, func(s *GameSession) error {
-
-		for _, msgID := range s.VotePhotoMsgIDs {
-			out.VotePhotoMsgIDs = append(out.VotePhotoMsgIDs, msgID)
-		}
-		s.VotePhotoMsgIDs = nil
-
-		for _, msgID := range s.SystemMsgIDs {
-			out.SystemMsgIDs = append(out.SystemMsgIDs, msgID)
-		}
-		s.SystemMsgIDs = nil
+		out = s.popMsgIDs()
 		return nil
 	})
 	return out, err
@@ -482,6 +500,7 @@ func (gm *GameManager) GetTotalScore(chatID int64) ([]PlayerScore, error) {
 	var scores []PlayerScore
 
 	err := gm.DoWithSession(chatID, func(s *GameSession) error {
+		s.touch()
 		scores = s.TotalScore()
 		return nil
 	})

@@ -12,6 +12,7 @@ type chatActor struct {
 	chatID  int64
 	inbox   chan actorMsg
 	session *GameSession
+	pending int // сколько вызовов ждут ответа, под GameManager.mu
 }
 
 type actorMsg struct {

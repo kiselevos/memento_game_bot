@@ -9,6 +9,9 @@ import (
 	"github.com/kiselevos/memento_game_bot/internal/i18n"
 )
 
+// maxCached - сколько чатов держим в памяти
+const maxCached = 10_000
+
 // Store - хранилище языка чатов (БД)
 type Store interface {
 	GetLang(ctx context.Context, chatID int64) (string, error)
@@ -83,6 +86,10 @@ func (s *Service) Set(chatID int64, lang i18n.Lang) error {
 
 func (s *Service) remember(chatID int64, lang i18n.Lang) {
 	s.mu.Lock()
+	// Язык есть в БД, поэтому разросшийся кеш можно просто начать заново
+	if s.store != nil && len(s.cache) >= maxCached {
+		s.cache = make(map[int64]i18n.Lang)
+	}
 	s.cache[chatID] = lang
 	s.mu.Unlock()
 }

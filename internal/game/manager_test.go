@@ -94,6 +94,8 @@ func TestGameManager_Do_CreatesSingleActorPerChat(t *testing.T) {
 
 	var a1, a2 *chatActor
 
+	mustStartSession(t, gm, 100, User{ID: 1})
+
 	if err := gm.Do(100, func(a *chatActor) error {
 		a1 = a
 		return nil

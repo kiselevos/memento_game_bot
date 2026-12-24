@@ -34,7 +34,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	log := logging.InitSlogLogger(conf.Logger)
+	log := logging.InitSlogLogger(conf.Logger, conf.TG.Token)
 
 	database, err := db.NewDB(ctx, &conf.Db)
 	if err != nil {
@@ -94,10 +94,15 @@ func main() {
 	fm := feedback.NewFeedbackManager(conf.Bot.FeedbackTTL)
 	langs := chatlang.New(chatRepo)
 
+	// До регистрации обработчиков: Use действует только на то, что добавлено после него
+	b.Use(middleware.Recover, middleware.NewLimiter().Middleware)
+
 	h := handlers.NewHandlers(b, fm, feedbackRepo, conf.Admin.AdminsID, botInfo, gm, langs)
 	h.RegisterAll()
 
 	handlers.SetupBotProfile(b)
+
+	go gm.RunIdleCloser(ctx, conf.Bot.RoundIdle, h.Vote.NotifyRoundExpired)
 
 	log.Info("application starting")
 
