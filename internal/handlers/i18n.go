@@ -16,6 +16,7 @@ const (
 	uniqConfirmRestart = "confirm_new_game"
 	uniqCancelRestart  = "cancel_new_game"
 	uniqStartRound     = "start_round"
+	uniqChangeTask     = "change_task"
 	uniqStartVote      = "start_vote"
 	uniqFinishVote     = "finish_vote"
 	uniqVote           = "vote"
@@ -63,9 +64,9 @@ func startRoundBtn(m *i18n.Messages) telebot.InlineButton {
 	return btn(uniqStartRound, m.BtnStartRound)
 }
 
-// changeTaskBtn - та же кнопка «новый раунд», но с текстом про смену задания
+// changeTaskBtn - смена задания, действует, пока никто не прислал фото
 func changeTaskBtn(m *i18n.Messages) telebot.InlineButton {
-	return btn(uniqStartRound, m.BtnChangeTask)
+	return btn(uniqChangeTask, m.BtnChangeTask)
 }
 
 func startVoteBtn(m *i18n.Messages) telebot.InlineButton {

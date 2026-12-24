@@ -35,6 +35,20 @@ type GameSession struct {
 	IndexPhotoToUser map[int]int64    // Мапа для голосования(Индекс очердности фото к игроку)
 	VotePhotoMsgIDs  map[int]int      // Мапа для хранения msgID для удаления кнопок
 	SystemMsgIDs     []int            // Слайс для хранения msgID для удаления системных сообщений
+	LastPhotoMsg     PhotoMsg         // Последнее «Фото принято» - единственное с кнопкой голосования
+	TaskMsgID        int              // Задание с кнопкой смены, 0 - кнопки уже нет
+	VoteMsgID        int              // Сообщение со списком проголосовавших
+	Voters           []string         // Имена проголосовавших по порядку
+	FileHints        map[int64]bool   // Кому подсказали, что файл в игру не попадёт
+
+	// Не обнуляется: хвост альбома может прийти уже в новом раунде
+	Albums map[int64]album
+}
+
+// PhotoMsg - сообщение «Фото принято» и его короткий текст, без подписи и кнопки
+type PhotoMsg struct {
+	ID   int
+	Text string
 }
 
 var ErrNoPhotosToVote = fmt.Errorf("game: no photos to vote")
@@ -153,6 +167,8 @@ func (s *GameSession) StartNewRound() (prevTaskID int64, countPhoto int, task mo
 	s.Votes = make(map[int64]int64)
 	s.IndexPhotoToUser = make(map[int]int64)
 	s.VotePhotoMsgIDs = make(map[int]int)
+	s.Voters = nil
+	s.FileHints = make(map[int64]bool)
 
 	return prevTaskID, countPhoto, newTask, nil
 }

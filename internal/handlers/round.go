@@ -34,7 +34,20 @@ func NewRoundHandlers(bot botinterface.BotInterface, gm *game.GameManager, langs
 func (rh *RoundHandlers) Register() {
 
 	rh.Bot.Handle(&telebot.InlineButton{Unique: uniqStartRound}, rh.HandleStartRound, middleware.OnlyHost(rh.GameManager, rh.Langs))
+	rh.Bot.Handle(&telebot.InlineButton{Unique: uniqChangeTask}, rh.HandleChangeTask, middleware.OnlyHost(rh.GameManager, rh.Langs))
 	rh.Bot.Handle("/newround", rh.HandleStartRound, middleware.OnlyHost(rh.GameManager, rh.Langs))
+}
+
+// HandleChangeTask - кнопка смены задания. Если фото уже прислали или идёт голосование,
+// ничего не меняем: иначе случайное нажатие стёрло бы раунд.
+func (rh *RoundHandlers) HandleChangeTask(c telebot.Context) error {
+	if rh.GameManager.CanChangeTask(c.Chat().ID) {
+		return rh.HandleStartRound(c)
+	}
+
+	_ = c.Respond(&telebot.CallbackResponse{Text: msgs(rh.Langs, c).ChangeTaskLate})
+	_, _ = rh.Bot.EditReplyMarkup(c.Message(), &telebot.ReplyMarkup{})
+	return nil
 }
 
 func (rh *RoundHandlers) HandleStartRound(c telebot.Context) error {
@@ -67,6 +80,11 @@ func (rh *RoundHandlers) HandleStartRound(c telebot.Context) error {
 	}
 	if finished {
 		rh.VoteHandlers.publishRoundResults(chatID, m, scores, nil)
+	}
+
+	// Сообщения прошлого раунда убираем после отправки нового задания, чтобы не задерживать игру
+	if old, err := rh.GameManager.PopMsgIDs(chatID); err == nil {
+		defer rh.VoteHandlers.cleanupRoundArtifacts(chatID, old)
 	}
 
 	round, task, err := rh.GameManager.StartNewRound(chatID, c.Sender().ID)
@@ -102,5 +120,12 @@ func (rh *RoundHandlers) HandleStartRound(c telebot.Context) error {
 	roundMsg := fmt.Sprintf(m.RoundStartedMessage, round)
 	text := roundMsg + "\n<b>" + html.EscapeString(task) + "</b>"
 
-	return c.Send(text, htmlOpts, keyboard([]telebot.InlineButton{changeTaskBtn(m)}))
+	msg, err := rh.Bot.Send(c.Chat(), text, htmlOpts, keyboard([]telebot.InlineButton{changeTaskBtn(m)}))
+	if err != nil {
+		return err
+	}
+	if msg != nil && !rh.GameManager.SetTaskMsgID(chatID, msg.ID) {
+		_, _ = rh.Bot.EditReplyMarkup(msg, &telebot.ReplyMarkup{})
+	}
+	return nil
 }

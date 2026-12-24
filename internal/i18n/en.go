@@ -30,6 +30,8 @@ Restarting will wipe the progress. Only the host or a chat admin can restart.`,
 
 	RoundNotActive: `⏸ There's no active round right now.`,
 
+	ChangeTaskLate: `This button no longer works. New task: /newround`,
+
 	FinishVoteFirst: `🗳 Finish the voting first, then we'll start a new round.`,
 
 	FinishGameMessage: `🎉 Thanks for playing!
@@ -87,7 +89,9 @@ The bot only keeps points and stats.`,
 
 	VotedReceived: `✅ Vote counted! Waiting for the results.`,
 
-	UserVoted: `🗳 %s has voted`,
+	VotersList: `🗳 Voted: %s`,
+
+	VotingAlready: `🗳 Voting is already on.`,
 
 	VotingStartedMessage: `🗳 Voting has started! Guess, chat and pick the best photo 💬`,
 
@@ -99,8 +103,13 @@ The bot only keeps points and stats.`,
 	NotEnoughPhoto: `😅 Nobody has sent a photo yet.
 If the task didn't click, start a new round with /newround.`,
 
-	PhotoReceived: `<b>✅ Photo received!</b>
-Waiting for the others - or start the voting.`,
+	PhotoReceived: `<b>✅ Photo received!</b>`,
+
+	PhotoAlbum: `You sent several photos, the last one is in the game.`,
+
+	PhotoAsFile: `📎 Files don't count in the game. Send it as a regular photo.`,
+
+	PhotoNextStep: `Waiting for the others - or start the voting.`,
 
 	PhotoUpdate: `<b>Your photo has been updated! ✅</b>`,
 

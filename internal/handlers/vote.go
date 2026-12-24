@@ -3,8 +3,10 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 	"strconv"
+	"strings"
 
 	"github.com/kiselevos/memento_game_bot/internal/bot"
 	"github.com/kiselevos/memento_game_bot/internal/bot/middleware"
@@ -49,6 +51,10 @@ func (vh *VoteHandlers) StartVote(c telebot.Context) error {
 	chatID := c.Chat().ID
 	m := msgs(vh.Langs, c)
 
+	if c.Callback() != nil {
+		_ = c.Respond() // иначе кнопка долго показывает загрузку
+	}
+
 	photos, err := vh.GameManager.StartVoting(chatID, c.Sender().ID)
 	if err != nil {
 		switch {
@@ -57,6 +63,9 @@ func (vh *VoteHandlers) StartVote(c telebot.Context) error {
 
 		case errors.Is(err, game.ErrNoPhotosToVote):
 			return c.Send(m.NotEnoughPhoto, htmlOpts)
+
+		case errors.Is(err, game.ErrVoteInProgress):
+			return c.Send(m.VotingAlready)
 
 		case errors.Is(err, game.ErrWrongState):
 			return c.Send(m.RoundNotActive)
@@ -76,7 +85,18 @@ func (vh *VoteHandlers) StartVote(c telebot.Context) error {
 		}
 	}
 
-	msg, err := vh.Bot.Send(c.Chat(), m.VotingStartedMessage, htmlOpts)
+	// Голосование началось - подпись и кнопка под последним фото больше не нужны
+	if last := vh.GameManager.TakeLastPhotoMsg(chatID); last.ID != 0 {
+		_, _ = vh.Bot.Edit(&telebot.Message{ID: last.ID, Chat: c.Chat()}, last.Text, htmlOpts)
+	}
+
+	// Повторяем задание: к этому времени оно уже далеко вверху
+	text := m.VotingStartedMessage
+	if task := vh.GameManager.CurrentTaskText(chatID); task != "" {
+		text += "\n\n<b>" + html.EscapeString(task) + "</b>"
+	}
+
+	msg, err := vh.Bot.Send(c.Chat(), text, htmlOpts)
 
 	if err != nil {
 		return err
@@ -112,9 +132,9 @@ func (vh *VoteHandlers) StartVote(c telebot.Context) error {
 		return err
 	}
 
-	// Сохраняем, чтобы удалить кнопку завершения, если голосование завершится автоматически
 	if msg != nil {
-		vh.GameManager.SaveSystemMsgID(chatID, msg.ID)
+		vh.GameManager.SetVoteMsgID(chatID, msg.ID)
+		vh.refreshVoters(chatID, m) // пока отправляли фото, кто-то мог уже проголосовать
 	}
 	return nil
 }
@@ -150,23 +170,20 @@ func (vh *VoteHandlers) HandleVoteCallback(c telebot.Context) error {
 
 	_ = c.Respond(&telebot.CallbackResponse{Text: m.VotedReceived})
 
-	if vh.Bot == nil {
-		return nil
-	}
-
-	msg, err := vh.Bot.Send(
-		&telebot.Chat{ID: chatID},
-		fmt.Sprintf(m.UserVoted, m.Name(result.VoterName)),
-		htmlOpts,
-	)
-	if err != nil {
-		return err
-	}
-
-	if msg != nil {
-		vh.GameManager.SaveSystemMsgID(chatID, msg.ID)
-	}
+	vh.refreshVoters(chatID, m)
 	return nil
+}
+
+// refreshVoters - обновляет список проголосовавших в сообщении с кнопкой завершения
+func (vh *VoteHandlers) refreshVoters(chatID int64, m *i18n.Messages) {
+	vh.GameManager.UpdateVoteMsg(chatID, func(msgID int, voters []string) {
+		for i, name := range voters {
+			voters[i] = m.Name(name)
+		}
+		text := fmt.Sprintf(m.VotersList, strings.Join(voters, ", ")) + "\n\n" + m.VotingHint
+		_, _ = vh.Bot.Edit(&telebot.Message{ID: msgID, Chat: &telebot.Chat{ID: chatID}}, text,
+			htmlOpts, keyboard([]telebot.InlineButton{finishVoteBtn(m)}))
+	})
 }
 
 // voteOutcomeText - ответ на кнопку голосования, если голос не принят

@@ -54,6 +54,7 @@ var (
 	ErrLoadTasksLocal     = fmt.Errorf("game: local failed to load tasks")
 	ErrOnlyHost           = fmt.Errorf("game: not host")
 	ErrSessionExists      = fmt.Errorf("game: session already exists")
+	ErrVoteInProgress     = fmt.Errorf("%w: voting in progress", ErrWrongState)
 )
 
 // Механизм очереди во избежание data race
@@ -295,6 +296,10 @@ func (gm *GameManager) StartNewRound(chatID, userID int64) (int, string, error) 
 }
 
 func (gm *GameManager) SubmitPhoto(chatID int64, user *User, fileID string) (userName string, replaced bool, err error) {
+	return gm.submitPhoto(chatID, user, fileID, "", 0)
+}
+
+func (gm *GameManager) submitPhoto(chatID int64, user *User, fileID, albumID string, msgID int) (userName string, replaced bool, err error) {
 
 	var (
 		sessionID int64
@@ -302,6 +307,10 @@ func (gm *GameManager) SubmitPhoto(chatID int64, user *User, fileID string) (use
 	)
 
 	err = gm.DoWithSession(chatID, func(s *GameSession) error {
+
+		if s.takeAlbumPart(user.ID, fileID, albumID, msgID) {
+			return errAlbumPart
+		}
 
 		// Проверяем FSM
 		if s.FSM.Current() != RoundStartState {
@@ -361,6 +370,10 @@ func (gm *GameManager) StartVoting(chatID, userID int64) ([]VotePhoto, error) {
 	var photos []VotePhoto
 
 	err := gm.DoAsHost(chatID, userID, func(s *GameSession) error {
+		if s.FSM.Current() == VoteState {
+			return ErrVoteInProgress
+		}
+
 		items, err := s.StartVoting()
 		if err != nil {
 			if errors.Is(err, ErrInvalidTransition) {
@@ -393,6 +406,7 @@ func (gm *GameManager) RegisterVote(chatID int64, voter *User, photoNum int) (*V
 			if voterName == "" {
 				voterName = DisplayNameHTML(voter)
 			}
+			s.Voters = append(s.Voters, voterName)
 		}
 		return err
 	})
@@ -468,6 +482,23 @@ func (gm *GameManager) SaveSystemMsgID(chatID int64, msgID int) error {
 	})
 }
 
+// ReplacePhotoMsg - запоминает новое «Фото принято» и возвращает то, которое теперь надо сократить.
+// Если фото пришли одновременно, кнопка остаётся под самым нижним сообщением в чате.
+func (gm *GameManager) ReplacePhotoMsg(chatID int64, msg PhotoMsg) (old PhotoMsg, err error) {
+	err = gm.DoWithSession(chatID, func(s *GameSession) error {
+		s.SystemMsgIDs = append(s.SystemMsgIDs, msg.ID)
+
+		// Пока отправляли ответ, могло начаться голосование: тогда кнопка уже не нужна
+		if s.FSM.Current() != RoundStartState || msg.ID < s.LastPhotoMsg.ID {
+			old = msg
+			return nil
+		}
+		old, s.LastPhotoMsg = s.LastPhotoMsg, msg
+		return nil
+	})
+	return old, err
+}
+
 type CleanupIDs struct {
 	VotePhotoMsgIDs []int
 	SystemMsgIDs    []int
@@ -479,8 +510,14 @@ func (s *GameSession) popMsgIDs() CleanupIDs {
 	for _, msgID := range s.VotePhotoMsgIDs {
 		out.VotePhotoMsgIDs = append(out.VotePhotoMsgIDs, msgID)
 	}
+	if s.TaskMsgID != 0 {
+		out.VotePhotoMsgIDs = append(out.VotePhotoMsgIDs, s.TaskMsgID) // тоже убрать кнопку
+	}
+	s.TaskMsgID = 0
+	s.VoteMsgID = 0
 	s.VotePhotoMsgIDs = nil
 	s.SystemMsgIDs = nil
+	s.LastPhotoMsg = PhotoMsg{}
 	return out
 }
 

@@ -20,6 +20,7 @@ type Messages struct {
 	ErrorMessagesForUser   string
 	RoundNotActive         string
 	FinishVoteFirst        string
+	ChangeTaskLate         string // нажали старую кнопку смены задания
 	FinishGameMessage      string
 	RoundStartedMessage    string // %d - номер раунда
 	RoundExpired           string // раунд закрыт сам: все разошлись
@@ -38,7 +39,8 @@ type Messages struct {
 	VotedForSelf         string
 	VotedNotActive       string
 	VotedReceived        string
-	UserVoted            string // %s - проголосовавший
+	VotersList           string // %s - имена через запятую
+	VotingAlready        string
 	VotingStartedMessage string
 	VotingHint           string
 	EmptyVotedResult     string
@@ -47,6 +49,9 @@ type Messages struct {
 	NotEnoughPhoto string
 	PhotoReceived  string
 	PhotoUpdate    string
+	PhotoAlbum     string // прислали несколько фото сразу
+	PhotoAsFile    string
+	PhotoNextStep  string // подпись только под последним принятым фото
 
 	// Feedback
 	AboutFeedback          string
