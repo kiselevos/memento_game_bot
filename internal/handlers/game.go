@@ -41,6 +41,7 @@ func (gh *GameHandlers) Register() {
 
 	gh.Bot.Handle("/start", gh.Start, middleware.PrivateOnly(gh.Bot))
 	gh.Bot.Handle("/startgame", gh.StartGame)
+	gh.Bot.Handle(telebot.OnMyChatMember, gh.HandleMembership)
 	gh.Bot.Handle("/endgame", gh.HandleEndGame, middleware.OnlyHost(gh.GameManager, gh.Langs))
 
 	gh.Bot.Handle(&telebot.InlineButton{Unique: uniqEndGame}, gh.HandleEndGame, middleware.OnlyHost(gh.GameManager, gh.Langs))
@@ -59,7 +60,8 @@ func (gh *GameHandlers) Start(c telebot.Context) error {
 	}
 
 	lang := chatLang(gh.Langs, c)
-	return c.Send(i18n.T(lang).WelcomeSingleMessage, htmlOpts, langKeyboard(langKindPrivate, lang))
+	m := i18n.T(lang)
+	return c.Send(m.WelcomeSingleMessage, htmlOpts, gh.privateKeyboard(m, lang))
 }
 
 // StartGame - работает из любого места, начинает новую сессию, заканчивая старую
@@ -74,8 +76,7 @@ func (gh *GameHandlers) StartGame(c telebot.Context) error {
 	if err := middleware.CheckBotAdminRights(c, gh.BotInfo, gh.Bot); err != nil {
 		switch {
 		case errors.Is(err, middleware.ErrBotNotAdmin):
-			_ = c.Send(m.BotIsNotAdmin)
-			return nil
+			return gh.askAdminRights(c, m)
 
 		case errors.Is(err, middleware.ErrBotStatusUnavailable):
 			_ = c.Send(m.ErrorMessagesForUser)

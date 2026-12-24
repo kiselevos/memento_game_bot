@@ -28,7 +28,8 @@ func CheckBotAdminRights(c telebot.Context, botUser *telebot.User, bot botinterf
 		return fmt.Errorf("%w: %v", ErrBotStatusUnavailable, err)
 	}
 
-	if member.Role != telebot.Administrator {
+	// Без права удалять сообщения фото остались бы в чате с именами авторов
+	if member.Role != telebot.Administrator || !member.CanDeleteMessages {
 		return ErrBotNotAdmin
 	}
 

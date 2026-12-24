@@ -6,8 +6,13 @@ var en = Messages{
 	// Game
 	UnknownPerson: `🐠 Anonymous Sturgeon`,
 
-	BotIsNotAdmin: `⚠️ I need admin rights for the game to work properly.
-Make me an admin and try again.`,
+	BotIsNotAdmin: `👋 To play, I need admin rights with permission to <b>delete messages</b>.
+
+I remove the photos you send from the chat, so nobody knows who sent what before the vote.
+
+Tap the button, choose this group and confirm the rights.`,
+
+	BotReady: `✅ All set! Start a call and begin the game.`,
 
 	GameNotStarted: `❌ The game hasn't started yet!`,
 
@@ -46,7 +51,7 @@ Feedback and ideas for new tasks are always welcome.`,
 
 👑 Tonight's host: <b>%s</b>
 
-To keep things in order, I'll only respond to the host's commands.
+The host starts the rounds and the voting.
 
 🎯 <b>How a round works:</b>
 1️⃣ The bot sends a task
@@ -55,13 +60,11 @@ To keep things in order, I'll only respond to the host's commands.
 4️⃣ Talk, guess and vote
 5️⃣ Next up: /newround`,
 
-	WelcomeSingleMessage: `👋 Hi!
+	WelcomeSingleMessage: `👋 Hi! I'm Memento, a game for calls with friends.
 
-Memento is a game for video calls,
-for when it feels like there's nothing left to talk about.
+I give a task, everyone finds a matching photo in their gallery, then you share the stories and vote.
 
-Here in private chat you can figure out how it all works.
-To play for real, add the bot to a group, start a call and press /startgame.`,
+Add me to a group, start a call and press /startgame.`,
 
 	WelcomeGroupMessage: `When the big news has been discussed
 and the little things don't seem worth a conversation of their own,
@@ -70,8 +73,8 @@ Memento comes to the rescue ✨
 This isn't a photo contest.
 It's a reason to remember, laugh and get closer.
 
-🔐 Photos are not stored or shared.
-The bot only keeps points and stats.`,
+🔐 I don't store your photos.
+I only keep your name, Telegram ID and game stats.`,
 
 	Preparing: `⏳ Getting ready`,
 
@@ -95,7 +98,7 @@ The bot only keeps points and stats.`,
 
 	VotingStartedMessage: `🗳 Voting has started! Guess, chat and pick the best photo 💬`,
 
-	VotingHint: `⏳ Once everyone who wants to has voted, the host can finish the voting`,
+	VotingHint: `⏳ Once everyone has voted, the host finishes the voting`,
 
 	EmptyVotedResult: `🤷 Nobody voted this round.`,
 
@@ -111,7 +114,7 @@ If the task didn't click, start a new round with /newround.`,
 
 	PhotoNextStep: `Waiting for the others - or start the voting.`,
 
-	PhotoUpdate: `<b>Your photo has been updated! ✅</b>`,
+	PhotoUpdate: `<b>✅ Photo replaced!</b>`,
 
 	// Feedback
 	AboutFeedback: `✉️ Want to make the game better?
@@ -130,13 +133,15 @@ To leave feedback, open a private chat with the bot using the button below.`,
 	FeedbackLimit:          `🙏 Thanks, that's a lot of feedback! You can send more a bit later.`,
 
 	// Language
-	LanguagePrompt:          `🌐 Выберите язык / Choose language`,
+	LanguagePrompt:          `🌐 Выбери язык / Choose language`,
 	LanguageChanged:         `🌐 Chat language: English`,
 	LanguageNextGame:        `Tasks in the new language will come with the next game.`,
 	OnlyHostOrAdminLanguage: `🚫 Only the host or a chat admin can change the language.`,
 
 	// Buttons
 	BtnNewGame:        "New game",
+	BtnGiveRights:     "Give rights",
+	BtnAddToGroup:     "➕ Add to a group",
 	BtnConfirmRestart: "🆕 Start a new game",
 	BtnCancelRestart:  "❌ Cancel",
 	BtnStartRound:     "Start round",

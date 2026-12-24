@@ -91,7 +91,7 @@ func (lh *LanguageHandlers) HandleSetLang(c telebot.Context) error {
 	case langKindGroup:
 		_ = c.Edit(m.WelcomeGroupMessage, htmlOpts, langKeyboard(kind, lang))
 	case langKindPrivate:
-		_ = c.Edit(m.WelcomeSingleMessage, htmlOpts, langKeyboard(kind, lang))
+		_ = c.Edit(m.WelcomeSingleMessage, htmlOpts, lh.GameHandlers.privateKeyboard(m, lang))
 	default:
 		_ = c.Edit(text)
 	}

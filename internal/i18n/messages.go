@@ -7,7 +7,8 @@ type Messages struct {
 
 	// Game
 	UnknownPerson          string
-	BotIsNotAdmin          string
+	BotIsNotAdmin          string // просьба дать права: при добавлении в группу и при /startgame
+	BotReady               string // права получены
 	GameNotStarted         string
 	GameAlreadyExist       string // %s - ведущий
 	OnlyHostRules          string
@@ -69,6 +70,8 @@ type Messages struct {
 
 	// Buttons
 	BtnNewGame        string
+	BtnGiveRights     string
+	BtnAddToGroup     string
 	BtnConfirmRestart string
 	BtnCancelRestart  string
 	BtnStartRound     string
