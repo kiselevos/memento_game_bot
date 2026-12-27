@@ -163,11 +163,11 @@ To leave feedback, open a private chat with the bot using the button below.`,
 	CmdLanguage:   "Language / Язык",
 	CmdFeedback:   "Leave feedback",
 
-	BotDescription: `Memento is a game for video calls with friends.
+	BotDescription: `Memento is a free game for calls with friends.
 
 The bot sends a task, everyone finds a matching photo in their gallery, then you share the stories behind them and vote.
 
 Add the bot to a group, start a call and press /startgame.`,
 
-	BotShortDescription: `A game for video calls: a task, a photo from your gallery, stories and votes.`,
+	BotShortDescription: `A free game for calls with friends: a prompt, a photo from your camera roll, stories and votes.`,
 }
