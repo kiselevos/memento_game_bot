@@ -39,6 +39,7 @@ func (s *GameSession) closeIdleRound() bool {
 		return false
 	}
 
+	s.RoundStartedAt = time.Time{}
 	s.UsersPhoto = make(map[int64]string)
 	s.IndexPhotoToUser = make(map[int]int64)
 	return true
@@ -70,6 +71,7 @@ func (gm *GameManager) closeIdleChat(chatID int64, now time.Time, roundIdle time
 		sessionID   int64
 		voteScores  []PlayerScore
 		voteUsers   []int64
+		record      *RoundRecord
 	)
 
 	// Всё в очереди чата: если ведущий в этот момент нажал кнопку, тишина уже прервана
@@ -87,7 +89,10 @@ func (gm *GameManager) closeIdleChat(chatID int64, now time.Time, roundIdle time
 		if s.FSM.Current() == VoteState {
 			voteScores, voteUsers = s.RoundScore(), s.GetPlayersIDs()
 		}
+		// Раунд закончился, когда все замолчали, а не сейчас
+		rec := s.roundRecord(RoundExpired, s.LastActivity)
 		if s.closeIdleRound() {
+			record = rec
 			roundClosed = true
 			round.Scores = s.TotalScore()
 			round.Cleanup = s.popMsgIDs()
@@ -105,6 +110,7 @@ func (gm *GameManager) closeIdleChat(chatID int64, now time.Time, roundIdle time
 		return round, false
 	}
 
+	gm.saveRound(record)
 	if sessionID != 0 {
 		dbCtx, cancel := gm.dbCtx()
 		gm.stats.FinishSessionRecord(dbCtx, sessionID)

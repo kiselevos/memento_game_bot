@@ -22,6 +22,7 @@ type GameHandlers struct {
 	GameManager *game.GameManager
 	BotInfo     *telebot.User
 	Langs       *chatlang.Service
+	Sources     SourceStore // может быть nil
 
 	FeedbackHandlers *FeedbackHandlers
 
@@ -59,7 +60,10 @@ func (gh *GameHandlers) Start(c telebot.Context) error {
 		return gh.FeedbackHandlers.SendFeedbackInstructions(c)
 	}
 
-	lang := chatLang(gh.Langs, c)
+	lang := chatLang(gh.Langs, c) // создаёт запись о чате, поэтому источник сохраняем после
+	if len(args) > 0 {
+		gh.saveSource(c.Chat().ID, args[0])
+	}
 	m := i18n.T(lang)
 	return c.Send(m.WelcomeSingleMessage, htmlOpts, gh.privateKeyboard(m, lang))
 }

@@ -128,6 +128,7 @@ func (gm *GameManager) RestartGameSession(chatID int64, user User, lang i18n.Lan
 func (gm *GameManager) startSession(chatID int64, user User, lang i18n.Lang, restart, isChatAdmin bool) (bool, error) {
 
 	fallbackUsed := false
+	var record *RoundRecord
 
 	err := gm.Do(chatID, func(a *chatActor) error {
 
@@ -154,6 +155,10 @@ func (gm *GameManager) startSession(chatID int64, user User, lang i18n.Lang, res
 		}
 		fallbackUsed = fallback
 
+		if a.session != nil {
+			record = a.session.roundRecord(RoundEnded, time.Now())
+		}
+
 		// Запись новой игровой сессии в БД
 		dbCtx, cancel := gm.dbCtx()
 		sessionID := gm.stats.CreateSessionRecord(dbCtx, chatID)
@@ -177,6 +182,7 @@ func (gm *GameManager) startSession(chatID int64, user User, lang i18n.Lang, res
 		return nil
 	})
 
+	gm.saveRound(record)
 	return fallbackUsed, err
 }
 
@@ -265,14 +271,24 @@ func (gm *GameManager) StartNewRound(chatID, userID int64) (int, string, error) 
 		newTask    models.Task
 		prevTaskID int64
 		countPhoto int
+		record     *RoundRecord
 	)
 
 	err := gm.DoAsHost(chatID, userID, func(s *GameSession) error {
 		// Достаем текущий раунд
 		round = s.CountRounds
 
+		outcome := RoundSkipped
+		if len(s.UsersPhoto) > 0 {
+			outcome = RoundDropped
+		}
+		prev := s.roundRecord(outcome, time.Now())
+
 		var err error
 		prevTaskID, countPhoto, newTask, err = s.StartNewRound()
+		if err == nil {
+			record = prev
+		}
 
 		if errors.Is(err, ErrInvalidTransition) {
 			return fmt.Errorf("%w: %v", ErrWrongState, err)
@@ -284,6 +300,8 @@ func (gm *GameManager) StartNewRound(chatID, userID int64) (int, string, error) 
 	if err != nil {
 		return 0, "", err
 	}
+
+	gm.saveRound(record)
 
 	// Запись таски в DB
 	if prevTaskID != 0 && isGroupChat(chatID) {
@@ -438,12 +456,14 @@ func (gm *GameManager) finishVoting(chatID, userID int64, onlyIfActive bool) ([]
 		scores   []PlayerScore
 		usersIDs []int64
 		finished bool
+		record   *RoundRecord
 	)
 
 	err := gm.DoAsHost(chatID, userID, func(s *GameSession) error {
 		if onlyIfActive && s.FSM.Current() != VoteState {
 			return nil
 		}
+		prev := s.roundRecord(RoundPlayed, time.Now())
 		if err := s.FinishVoting(); err != nil {
 			if errors.Is(err, ErrInvalidTransition) {
 				return fmt.Errorf("%w: %v", ErrWrongState, err)
@@ -453,9 +473,11 @@ func (gm *GameManager) finishVoting(chatID, userID int64, onlyIfActive bool) ([]
 		usersIDs = s.GetPlayersIDs()
 		scores = s.RoundScore()
 		finished = true
+		record = prev
 		return nil
 	})
 
+	gm.saveRound(record)
 	if err == nil && finished {
 		dbCtx, cancel := gm.dbCtx()
 		gm.stats.UsersVotesStatsUpdate(dbCtx, scores, usersIDs)
@@ -547,7 +569,10 @@ func (gm *GameManager) GetTotalScore(chatID int64) ([]PlayerScore, error) {
 
 func (gm *GameManager) EndGame(chatID, userID int64) error {
 
-	var sessionID int64
+	var (
+		sessionID int64
+		record    *RoundRecord
+	)
 
 	err := gm.Do(chatID, func(a *chatActor) error {
 
@@ -560,6 +585,7 @@ func (gm *GameManager) EndGame(chatID, userID int64) error {
 		}
 
 		sessionID = a.session.SessionID
+		record = a.session.roundRecord(RoundEnded, time.Now())
 
 		a.session = nil
 		return nil
@@ -569,6 +595,7 @@ func (gm *GameManager) EndGame(chatID, userID int64) error {
 		return err
 	}
 
+	gm.saveRound(record)
 	if sessionID != 0 {
 
 		dbCtx, cancel := gm.dbCtx()

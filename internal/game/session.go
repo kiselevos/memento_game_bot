@@ -26,6 +26,8 @@ type GameSession struct {
 
 	LastActivity time.Time // Последнее действие в игре: раунд, фото, голос, счёт
 
+	RoundStartedAt time.Time // когда начался текущий раунд, ноль - раунда нет
+
 	// Обнуляющиеся при новом раунде
 
 	FSM              *FSM             // Машина состояний
@@ -169,6 +171,7 @@ func (s *GameSession) StartNewRound() (prevTaskID int64, countPhoto int, task mo
 	s.VotePhotoMsgIDs = make(map[int]int)
 	s.Voters = nil
 	s.FileHints = make(map[int64]bool)
+	s.RoundStartedAt = time.Now()
 
 	return prevTaskID, countPhoto, newTask, nil
 }
@@ -235,6 +238,7 @@ func (s *GameSession) FinishVoting() error {
 
 	// Считаем завершенные раунды.
 	s.CountRounds++
+	s.RoundStartedAt = time.Time{}
 	return nil
 }
 

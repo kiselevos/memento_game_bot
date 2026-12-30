@@ -10,7 +10,7 @@ A Telegram bot for a group photo game you play during video calls.
 
 Memento keeps the conversation going. The bot posts a prompt, players send a photo from their gallery, and then the group sees all the photos anonymously, talks about them and votes for the best one.
 
-Try it: [@memento_game_bot](https://t.me/memento_game_bot) · [About the game](ABOUT.md) · [Privacy policy](PRIVACY.md)
+Try it: [@memento_game_bot](https://t.me/memento_game_bot?start=github) · [About the game](ABOUT.md) · [Privacy policy](PRIVACY.md)
 
 This is a pet project that runs in production. It focuses on clean layering, explicit state management and safe concurrency.
 

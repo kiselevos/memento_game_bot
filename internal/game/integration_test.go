@@ -20,6 +20,8 @@ type itStats struct {
 	finishedSessionID  int64
 
 	startNewGameCalls int64
+
+	rounds []RoundRecord
 }
 
 func (s *itStats) IncrementTaskUsage(ctx context.Context, taskID, countPhoto int64) {}
@@ -37,6 +39,7 @@ func (s *itStats) FinishSessionRecord(ctx context.Context, sessionID int64) {
 	atomic.StoreInt64(&s.finishedSessionID, sessionID)
 }
 func (s *itStats) IsFirstGame(ctx context.Context, chatID int64) bool { return false }
+func (s *itStats) RecordRound(ctx context.Context, r RoundRecord)     { s.rounds = append(s.rounds, r) }
 
 type itTasks struct {
 	tasks []models.Task

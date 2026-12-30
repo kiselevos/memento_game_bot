@@ -11,13 +11,15 @@ type Recorder struct {
 	userRepo    *UserRepo
 	taskRepo    *TaskRepo
 	sessionRepo *SessionRepo
+	statsRepo   *StatsRepo
 }
 
-func NewRecorder(ur *UserRepo, tr *TaskRepo, sr *SessionRepo) *Recorder {
+func NewRecorder(ur *UserRepo, tr *TaskRepo, sr *SessionRepo, st *StatsRepo) *Recorder {
 	return &Recorder{
 		userRepo:    ur,
 		taskRepo:    tr,
 		sessionRepo: sr,
+		statsRepo:   st,
 	}
 }
 
@@ -101,4 +103,13 @@ func (r *Recorder) IsFirstGame(ctx context.Context, chatID int64) bool {
 	}
 
 	return !res
+}
+
+// RecordRound - строка в истории раундов
+func (r *Recorder) RecordRound(ctx context.Context, round game.RoundRecord) {
+	l := slog.Default().With("component", "recorder", "action", "record_round", "session_id", round.SessionID)
+
+	if err := r.statsRepo.AddRound(ctx, round); err != nil {
+		l.Error("db insert failed: add round", "err", err)
+	}
 }

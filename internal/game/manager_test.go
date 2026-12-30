@@ -59,6 +59,7 @@ func (s *fakeStats) FinishSessionRecord(ctx context.Context, chatID int64) {
 	atomic.StoreInt64(&s.finishedChatID, chatID)
 }
 
+func (*fakeStats) RecordRound(context.Context, RoundRecord) {}
 func (s *fakeStats) IsFirstGame(ctx context.Context, chatID int64) bool {
 	return s.firstGame
 }

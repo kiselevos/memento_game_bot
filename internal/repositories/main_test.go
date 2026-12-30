@@ -28,7 +28,7 @@ func newRecorderForTest() *Recorder {
 	userRepo := NewUserRepo(testDatabase)
 	sessionRepo := NewSessionRepo(testDatabase)
 	taskRepo := NewTaskRepo(testDatabase)
-	return NewRecorder(userRepo, taskRepo, sessionRepo)
+	return NewRecorder(userRepo, taskRepo, sessionRepo, NewStatsRepo(testDatabase))
 }
 
 func TestMain(m *testing.M) {

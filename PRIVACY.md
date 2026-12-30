@@ -2,7 +2,7 @@
 
 # Политика конфиденциальности
 
-*Обновлена 24 декабря 2026 года*
+*Обновлена 30 декабря 2026 года*
 
 Telegram-бот Memento создан для фотоигры на созвонах с друзьями. Здесь написано, что бот знает о тебе и что с этим делает.
 
@@ -16,6 +16,8 @@ Telegram-бот Memento создан для фотоигры на созвона
 
 - Об игроке: Telegram ID, имя, username и статистику, то есть число игр, отправленных фото и полученных голосов.
 - О чате: его ID, выбранный язык, время начала и конца игр и число игроков.
+- О раундах: задание, его язык, число фото и голосов, время и чем раунд закончился. Имён и самих фото там нет.
+- Метку ссылки, по которой открыли бота, например с сайта. Её же получает группа, куда ты добавишь бота.
 - Отзыв, если ты отправил его через `/feedback`: текст, Telegram ID, имя и username. Его читает автор бота.
 - Технические записи о сбоях: в них могут быть ID чата и пользователя.
 
@@ -23,7 +25,7 @@ Telegram-бот Memento создан для фотоигры на созвона
 
 ## Зачем это нужно
 
-Чтобы игра работала, бот говорил на языке чата, а мы могли исправлять ошибки и учитывать отзывы. Мы не показываем рекламу, не продаём данные и не передаём их другим компаниям.
+Чтобы игра работала, бот говорил на языке чата, а мы могли исправлять ошибки, учитывать отзывы и улучшать игру. Мы не показываем рекламу, не продаём данные и не передаём их другим компаниям.
 
 ## Как удалить данные
 
@@ -37,7 +39,7 @@ Telegram-бот Memento создан для фотоигры на созвона
 
 # Privacy policy
 
-*Updated December 24, 2026*
+*Updated December 30, 2026*
 
 Memento is a Telegram bot for a photo game you play on calls with friends. This page explains what the bot knows about you and what it does with it.
 
@@ -51,6 +53,8 @@ During a round, the bot deletes each photo from the chat, then posts it there ag
 
 - About a player: Telegram ID, name, username and stats, meaning the number of games, photos sent and votes received.
 - About a chat: its ID, chosen language, when games started and ended, and the number of players.
+- About rounds: the task, its language, the number of photos and votes, the time and how the round ended. No names or photos.
+- The label of the link used to open the bot, for example from the website. A group you add the bot to gets the same label.
 - Feedback, if you send it with `/feedback`: the text, Telegram ID, name and username. The bot’s author reads it.
 - Technical records of failures: these may include chat and user IDs.
 
@@ -58,7 +62,7 @@ The bot doesn’t store regular group messages. It remembers who voted for whom 
 
 ## Why we need it
 
-To run the game, speak the chat’s language, fix errors and act on feedback. We show no ads, don’t sell your data and don’t share it with other companies.
+To run the game, speak the chat’s language, fix errors, act on feedback and improve the game. We show no ads, don’t sell your data and don’t share it with other companies.
 
 ## How to delete your data
 

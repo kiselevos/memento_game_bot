@@ -43,3 +43,31 @@ SET lang = EXCLUDED.lang,
 	}
 	return nil
 }
+
+// SetSource - по какой ссылке пришли. Только для нового чата: если человек уже
+// пользовался ботом, ссылка его не привела.
+func (repo *ChatRepo) SetSource(ctx context.Context, chatID int64, source string) error {
+	_, err := repo.db.ExecContext(ctx, `
+UPDATE chats
+SET source = $2
+WHERE chat_id = $1 AND source IS NULL AND created_at > now() - interval '10 minutes'
+`, chatID, source)
+	if err != nil {
+		return fmt.Errorf("chats set source: %w", err)
+	}
+	return nil
+}
+
+// InheritSource - группа получает источник того, кто добавил в неё бота
+func (repo *ChatRepo) InheritSource(ctx context.Context, groupID, userID int64) error {
+	_, err := repo.db.ExecContext(ctx, `
+UPDATE chats g
+SET source = p.source
+FROM chats p
+WHERE g.chat_id = $1 AND p.chat_id = $2 AND g.source IS NULL AND p.source IS NOT NULL
+`, groupID, userID)
+	if err != nil {
+		return fmt.Errorf("chats inherit source: %w", err)
+	}
+	return nil
+}

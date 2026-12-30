@@ -11,6 +11,7 @@ type StatsRecorder interface {
 	CreateSessionRecord(ctx context.Context, chatID int64) int64
 	FinishSessionRecord(ctx context.Context, chatID int64)
 	IsFirstGame(ctx context.Context, chatID int64) bool
+	RecordRound(ctx context.Context, r RoundRecord)
 }
 
 // NoopStatsRecorder - дефолт: ничего не делает.
@@ -23,3 +24,4 @@ func (NoopStatsRecorder) UsersVotesStatsUpdate(ctx context.Context, scores []Pla
 func (NoopStatsRecorder) CreateSessionRecord(ctx context.Context, chatID int64) int64 { return 0 }
 func (NoopStatsRecorder) FinishSessionRecord(ctx context.Context, chatID int64)       {}
 func (NoopStatsRecorder) IsFirstGame(ctx context.Context, chatID int64) bool          { return false }
+func (NoopStatsRecorder) RecordRound(ctx context.Context, r RoundRecord)              {}

@@ -18,6 +18,7 @@ type Handlers struct {
 	Round    *RoundHandlers
 	Photo    *PhotoHandlers
 	Language *LanguageHandlers
+	Stats    *StatsHandlers
 }
 
 func NewHandlers(
@@ -28,6 +29,8 @@ func NewHandlers(
 	botInfo *telebot.User,
 	gm *game.GameManager,
 	langs *chatlang.Service,
+	sources SourceStore,
+	stats *repositories.StatsRepo,
 ) *Handlers {
 
 	h := &Handlers{
@@ -38,11 +41,13 @@ func NewHandlers(
 		Feedback: NewFeedbackHandler(bot, fm, adminsID, botInfo.Username, fr, langs),
 		Photo:    NewPhotoHandlers(bot, gm, langs),
 		Language: NewLanguageHandlers(bot, gm, langs),
+		Stats:    &StatsHandlers{Bot: bot, AdminsID: adminsID, Summary: stats.Summary},
 	}
 
 	h.Round.GameHandlers = h.Game
 	h.Round.VoteHandlers = h.Vote
 	h.Game.FeedbackHandlers = h.Feedback
+	h.Game.Sources = sources
 	h.Language.GameHandlers = h.Game
 
 	return h
@@ -56,4 +61,5 @@ func (h *Handlers) RegisterAll() {
 	h.Round.Register()
 	h.Photo.Register()
 	h.Language.Register()
+	h.Stats.Register()
 }

@@ -50,8 +50,9 @@ func main() {
 	taskRepo := repositories.NewTaskRepo(database)
 	feedbackRepo := repositories.NewFeedbackRepo(database)
 	chatRepo := repositories.NewChatRepo(database)
+	statsRepo := repositories.NewStatsRepo(database)
 
-	rec := repositories.NewRecorder(userRepo, taskRepo, sessionRepo)
+	rec := repositories.NewRecorder(userRepo, taskRepo, sessionRepo, statsRepo)
 	tasks := repositories.NewTaskStore(taskRepo)
 
 	// Tg settings
@@ -97,7 +98,7 @@ func main() {
 	// До регистрации обработчиков: Use действует только на то, что добавлено после него
 	b.Use(middleware.Recover, middleware.NewLimiter().Middleware)
 
-	h := handlers.NewHandlers(b, fm, feedbackRepo, conf.Admin.AdminsID, botInfo, gm, langs)
+	h := handlers.NewHandlers(b, fm, feedbackRepo, conf.Admin.AdminsID, botInfo, gm, langs, chatRepo, statsRepo)
 	h.RegisterAll()
 
 	handlers.SetupBotProfile(b)

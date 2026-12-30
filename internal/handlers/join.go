@@ -21,6 +21,9 @@ func (gh *GameHandlers) HandleMembership(c telebot.Context) error {
 
 	before, now := upd.OldChatMember, upd.NewChatMember
 	m := msgs(gh.Langs, c)
+	if inGroup(now) && c.Sender() != nil {
+		gh.inheritSource(upd.Chat.ID, c.Sender().ID)
+	}
 
 	switch {
 	case canPlay(now):
