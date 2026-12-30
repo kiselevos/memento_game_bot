@@ -72,6 +72,7 @@ func (gm *GameManager) closeIdleChat(chatID int64, now time.Time, roundIdle time
 		voteScores  []PlayerScore
 		voteUsers   []int64
 		record      *RoundRecord
+		summary     *GameSummary
 	)
 
 	// Всё в очереди чата: если ведущий в этот момент нажал кнопку, тишина уже прервана
@@ -101,6 +102,7 @@ func (gm *GameManager) closeIdleChat(chatID int64, now time.Time, roundIdle time
 
 		if idle >= roundIdle+gameIdleExtra {
 			sessionID = s.SessionID
+			summary = s.summary()
 			a.session = nil
 		}
 		return nil
@@ -111,6 +113,7 @@ func (gm *GameManager) closeIdleChat(chatID int64, now time.Time, roundIdle time
 	}
 
 	gm.saveRound(record)
+	gm.gameOver(summary)
 	if sessionID != 0 {
 		dbCtx, cancel := gm.dbCtx()
 		gm.stats.FinishSessionRecord(dbCtx, sessionID)

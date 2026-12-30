@@ -22,6 +22,9 @@ type GameManager struct {
 
 	stats StatsRecorder
 	tasks TaskStore
+
+	// OnGameOver - игра в группе закончилась, может быть nil. Задаётся до запуска бота.
+	OnGameOver func(GameSummary)
 }
 
 // NewGameManager создаёт и возвращает новый экземпляр GameManager
@@ -128,7 +131,10 @@ func (gm *GameManager) RestartGameSession(chatID int64, user User, lang i18n.Lan
 func (gm *GameManager) startSession(chatID int64, user User, lang i18n.Lang, restart, isChatAdmin bool) (bool, error) {
 
 	fallbackUsed := false
-	var record *RoundRecord
+	var (
+		record  *RoundRecord
+		summary *GameSummary
+	)
 
 	err := gm.Do(chatID, func(a *chatActor) error {
 
@@ -157,6 +163,7 @@ func (gm *GameManager) startSession(chatID int64, user User, lang i18n.Lang, res
 
 		if a.session != nil {
 			record = a.session.roundRecord(RoundEnded, time.Now())
+			summary = a.session.summary()
 		}
 
 		// Запись новой игровой сессии в БД
@@ -178,11 +185,13 @@ func (gm *GameManager) startSession(chatID int64, user User, lang i18n.Lang, res
 			Lang:      lang,
 
 			LastActivity: time.Now(),
+			StartedAt:    time.Now(),
 		}
 		return nil
 	})
 
 	gm.saveRound(record)
+	gm.gameOver(summary)
 	return fallbackUsed, err
 }
 
@@ -572,6 +581,7 @@ func (gm *GameManager) EndGame(chatID, userID int64) error {
 	var (
 		sessionID int64
 		record    *RoundRecord
+		summary   *GameSummary
 	)
 
 	err := gm.Do(chatID, func(a *chatActor) error {
@@ -586,6 +596,7 @@ func (gm *GameManager) EndGame(chatID, userID int64) error {
 
 		sessionID = a.session.SessionID
 		record = a.session.roundRecord(RoundEnded, time.Now())
+		summary = a.session.summary()
 
 		a.session = nil
 		return nil
@@ -596,6 +607,7 @@ func (gm *GameManager) EndGame(chatID, userID int64) error {
 	}
 
 	gm.saveRound(record)
+	gm.gameOver(summary)
 	if sessionID != 0 {
 
 		dbCtx, cancel := gm.dbCtx()

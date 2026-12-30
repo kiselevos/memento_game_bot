@@ -26,6 +26,8 @@ type GameSession struct {
 
 	LastActivity time.Time // Последнее действие в игре: раунд, фото, голос, счёт
 
+	StartedAt      time.Time // когда начали игру
+	PlayedUntil    time.Time // последнее фото, голос или итоги - по ним считаем, сколько играли
 	RoundStartedAt time.Time // когда начался текущий раунд, ноль - раунда нет
 
 	// Обнуляющиеся при новом раунде
@@ -131,6 +133,7 @@ func (s *GameSession) TakePhoto(user *User, photoID string) bool {
 	// Проверяем на уже существующее фото.
 	_, existed := s.UsersPhoto[user.ID]
 	s.UsersPhoto[user.ID] = photoID
+	s.PlayedUntil = time.Now()
 
 	return existed
 }
@@ -227,6 +230,7 @@ func (s *GameSession) RegisterVote(voter *User, photoNum int) (VoteOutcome, erro
 
 	s.Votes[voter.ID] = targetUserID
 	s.Score[targetUserID]++
+	s.PlayedUntil = time.Now()
 
 	return VoteAccepted, nil
 }

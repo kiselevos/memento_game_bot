@@ -92,6 +92,7 @@ func main() {
 	botInfo := b.Me
 
 	gm := game.NewGameManager(ctx, rec, tasks)
+	gm.OnGameOver = handlers.GameOverNotifier(b, conf.Admin.AdminsID)
 	fm := feedback.NewFeedbackManager(conf.Bot.FeedbackTTL)
 	langs := chatlang.New(chatRepo)
 
