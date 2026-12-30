@@ -22,6 +22,7 @@ type Messages struct {
 	RoundNotActive         string
 	FinishVoteFirst        string
 	ChangeTaskLate         string // нажали старую кнопку смены задания
+	TaskDelayed            string // %d - секунд до повторной отправки задания
 	FinishGameMessage      string
 	RoundStartedMessage    string // %d - номер раунда
 	RoundExpired           string // раунд закрыт сам: все разошлись

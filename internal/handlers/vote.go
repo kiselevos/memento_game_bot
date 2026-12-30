@@ -92,51 +92,62 @@ func (vh *VoteHandlers) StartVote(c telebot.Context) error {
 
 	// Повторяем задание: к этому времени оно уже далеко вверху
 	text := m.VotingStartedMessage
-	if task := vh.GameManager.CurrentTaskText(chatID); task != "" {
+	task := vh.GameManager.CurrentTaskText(chatID)
+	if task != "" {
 		text += "\n\n<b>" + html.EscapeString(task) + "</b>"
 	}
 
-	msg, err := vh.Bot.Send(c.Chat(), text, htmlOpts)
+	// Пока ждём Telegram, ведущий может закончить голосование - тогда остальное не отправляем
+	w := waitOpts{actual: func() bool { return vh.GameManager.IsTaskIn(chatID, game.VoteState, task) }}
 
-	if err != nil {
-		return err
+	// Одно неотправленное сообщение не прерывает голосование: без кнопки завершения раунд застрянет
+	var failed []error
+
+	msg, err := sendWait(vh.Bot, chatID, w, text, htmlOpts)
+	if errors.Is(err, errOutdated) {
+		return nil
 	}
-
-	if msg != nil {
+	if err != nil {
+		failed = append(failed, fmt.Errorf("send voting title: %w", err))
+	}
+	if err == nil && msg != nil {
 		vh.GameManager.SaveSystemMsgID(chatID, msg.ID)
 	}
 
 	for _, p := range photos {
 		markup := keyboard([]telebot.InlineButton{voteBtn(m, p.Num)})
 
-		if vh.Bot != nil {
-			msg, err := vh.Bot.Send(
-				&telebot.Chat{ID: chatID},
-				&telebot.Photo{File: telebot.File{FileID: p.PhotoID}},
-				&telebot.SendOptions{ReplyMarkup: markup},
-			)
+		msg, err := sendWait(vh.Bot, chatID, w,
+			&telebot.Photo{File: telebot.File{FileID: p.PhotoID}},
+			&telebot.SendOptions{ReplyMarkup: markup},
+		)
+		if errors.Is(err, errOutdated) {
+			return nil
+		}
+		if err != nil {
+			failed = append(failed, fmt.Errorf("send vote photo %d: %w", p.Num, err))
+			continue
+		}
 
-			if err != nil {
-				return err
-			}
-
-			if msg != nil {
-				// сохраняем msg.ID в session
-				_ = vh.GameManager.SaveVotePhotoMsgID(chatID, p.Num, msg.ID)
-			}
+		if msg != nil {
+			// сохраняем msg.ID в session
+			_ = vh.GameManager.SaveVotePhotoMsgID(chatID, p.Num, msg.ID)
 		}
 	}
 
-	msg, err = vh.Bot.Send(c.Chat(), m.VotingHint, htmlOpts, keyboard([]telebot.InlineButton{finishVoteBtn(m)}))
+	msg, err = sendWait(vh.Bot, chatID, w, m.VotingHint, htmlOpts, keyboard([]telebot.InlineButton{finishVoteBtn(m)}))
+	if errors.Is(err, errOutdated) {
+		return nil
+	}
 	if err != nil {
-		return err
+		failed = append(failed, fmt.Errorf("send finish button: %w", err))
 	}
 
-	if msg != nil {
+	if err == nil && msg != nil {
 		vh.GameManager.SetVoteMsgID(chatID, msg.ID)
 		vh.refreshVoters(chatID, m) // пока отправляли фото, кто-то мог уже проголосовать
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 func (vh *VoteHandlers) HandleVoteCallback(c telebot.Context) error {
@@ -235,13 +246,12 @@ func (vh *VoteHandlers) HandleFinishVote(c telebot.Context) error {
 		}
 	}
 
-	vh.publishRoundResults(chatID, m, scores, keyboard([]telebot.InlineButton{startRoundBtn(m)}))
-	return nil
+	return vh.publishRoundResults(chatID, m, scores, keyboard([]telebot.InlineButton{startRoundBtn(m)}), waitOpts{})
 }
 
 // publishRoundResults - чистит сообщения раунда и публикует итоги голосования.
 // markup может быть nil, если кнопки под итогами не нужны.
-func (vh *VoteHandlers) publishRoundResults(chatID int64, m *i18n.Messages, scores []game.PlayerScore, markup *telebot.ReplyMarkup) {
+func (vh *VoteHandlers) publishRoundResults(chatID int64, m *i18n.Messages, scores []game.PlayerScore, markup *telebot.ReplyMarkup, w waitOpts) error {
 	// CleanUP systemd message
 	cleanID, err := vh.GameManager.PopMsgIDs(chatID)
 	if err == nil {
@@ -254,14 +264,17 @@ func (vh *VoteHandlers) publishRoundResults(chatID int64, m *i18n.Messages, scor
 	}
 
 	if vh.Bot == nil {
-		return
+		return nil
 	}
 
 	opts := []interface{}{htmlOpts}
 	if markup != nil {
 		opts = append(opts, markup)
 	}
-	vh.Bot.Send(&telebot.Chat{ID: chatID}, result, opts...)
+	if _, err := sendWait(vh.Bot, chatID, w, result, opts...); err != nil {
+		return fmt.Errorf("send round results: %w", err)
+	}
+	return nil
 }
 
 func (vh *VoteHandlers) cleanupRoundArtifacts(chatID int64, cleanID game.CleanupIDs) {

@@ -37,6 +37,8 @@ Restarting will wipe the progress. Only the host or a chat admin can restart.`,
 
 	ChangeTaskLate: `This button no longer works. New task: /newround`,
 
+	TaskDelayed: `⏳ Telegram asks us to wait. The task will arrive by itself in about %d sec.`,
+
 	FinishVoteFirst: `🗳 Finish the voting first, then we'll start a new round.`,
 
 	FinishGameMessage: `🎉 Thanks for playing!

@@ -20,6 +20,9 @@ type chatBot struct {
 	botinterface.BotInterface
 	texts   map[int]string
 	buttons map[int]bool
+
+	fail     int // столько следующих отправок вернут failWith
+	failWith error
 }
 
 func (b *chatBot) set(id int, what interface{}, options []interface{}) {
@@ -39,6 +42,10 @@ func (b *chatBot) set(id int, what interface{}, options []interface{}) {
 }
 
 func (b *chatBot) Send(_ telebot.Recipient, what interface{}, options ...interface{}) (*telebot.Message, error) {
+	if b.fail > 0 {
+		b.fail--
+		return nil, b.failWith
+	}
 	id := len(b.texts) + 1
 	b.set(id, what, options)
 	return &telebot.Message{ID: id}, nil

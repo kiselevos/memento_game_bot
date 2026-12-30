@@ -5,11 +5,17 @@ import (
 	"fmt"
 	"html"
 	"log/slog"
+	"math"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/kiselevos/memento_game_bot/internal/bot/middleware"
 	"github.com/kiselevos/memento_game_bot/internal/botinterface"
 	"github.com/kiselevos/memento_game_bot/internal/chatlang"
 	"github.com/kiselevos/memento_game_bot/internal/game"
+	"github.com/kiselevos/memento_game_bot/internal/i18n"
+	"github.com/kiselevos/memento_game_bot/internal/logging"
 
 	"gopkg.in/telebot.v3"
 )
@@ -21,6 +27,13 @@ type RoundHandlers struct {
 
 	GameHandlers *GameHandlers
 	VoteHandlers *VoteHandlers
+
+	sending sync.Map // чаты, куда прямо сейчас отправляется задание: chatID -> *taskSending
+}
+
+// taskSending - задание в пути. until - когда повторим отправку (UnixNano), 0 - ждать не просили.
+type taskSending struct {
+	until atomic.Int64
 }
 
 func NewRoundHandlers(bot botinterface.BotInterface, gm *game.GameManager, langs *chatlang.Service) *RoundHandlers {
@@ -62,12 +75,44 @@ func (rh *RoundHandlers) HandleStartRound(c telebot.Context) error {
 		"is_callback", c.Callback() != nil,
 	)
 
-	if c.Callback() != nil {
-		_ = c.Respond()
+	// Ответить на нажатие можно один раз, поэтому ждём, не понадобится ли подсказка
+	answered := false
+	answer := func(text string) {
+		if c.Callback() == nil || answered {
+			return
+		}
+		answered = true
+		if err := c.Respond(&telebot.CallbackResponse{Text: text}); err != nil && text != "" {
+			log.Warn("cannot show popup", "err", err)
+		}
+	}
+	defer answer("")
 
-		empty := &telebot.ReplyMarkup{}
+	// Задание ещё отправляется: повторное нажатие не должно сжечь следующее
+	sending := &taskSending{}
+	if v, busy := rh.sending.LoadOrStore(chatID, sending); busy {
+		if until := v.(*taskSending).until.Load(); until != 0 {
+			answer(taskDelayedText(m, time.Until(time.Unix(0, until))))
+		}
+		return nil
+	}
+	defer rh.sending.CompareAndDelete(chatID, sending)
+
+	onWait := func(wait time.Duration) {
+		sending.until.Store(time.Now().Add(wait).UnixNano())
+		answer(taskDelayedText(m, wait))
+	}
+
+	empty := &telebot.ReplyMarkup{}
+	staleButton := false
+	if c.Callback() != nil {
 		if _, err := rh.Bot.EditReplyMarkup(c.Message(), empty); err != nil {
 			log.Warn("cannot remove keyboard", "err", err)
+
+			// Из-за лимита кнопка осталась - уберём её, когда задание уйдёт
+			if errors.As(err, &telebot.FloodError{}) {
+				staleButton = true
+			}
 		}
 	}
 
@@ -79,7 +124,10 @@ func (rh *RoundHandlers) HandleStartRound(c telebot.Context) error {
 		log.Warn("auto finish voting failed", "err", err)
 	}
 	if finished {
-		rh.VoteHandlers.publishRoundResults(chatID, m, scores, nil)
+		if err := rh.VoteHandlers.publishRoundResults(chatID, m, scores, nil, waitOpts{onWait: onWait}); err != nil {
+			log.Error("round results not sent", "err", err)
+			logging.Notify(slog.LevelError, "round results not sent", "chat_id", chatID, "err", err)
+		}
 	}
 
 	// Сообщения прошлого раунда убираем после отправки нового задания, чтобы не задерживать игру
@@ -102,9 +150,7 @@ func (rh *RoundHandlers) HandleStartRound(c telebot.Context) error {
 
 		case errors.Is(err, game.ErrOnlyHost):
 			if c.Callback() != nil {
-				_ = c.Respond(&telebot.CallbackResponse{
-					Text: m.OnlyHostRules,
-				})
+				answer(m.OnlyHostRules)
 				return nil
 			}
 			return c.Reply(m.OnlyHostRules)
@@ -120,12 +166,30 @@ func (rh *RoundHandlers) HandleStartRound(c telebot.Context) error {
 	roundMsg := fmt.Sprintf(m.RoundStartedMessage, round)
 	text := roundMsg + "\n<b>" + html.EscapeString(task) + "</b>"
 
-	msg, err := rh.Bot.Send(c.Chat(), text, htmlOpts, keyboard([]telebot.InlineButton{changeTaskBtn(m)}))
+	w := waitOpts{
+		actual: func() bool { return rh.GameManager.IsTaskIn(chatID, game.RoundStartState, task) },
+		onWait: onWait,
+	}
+	msg, err := sendWait(rh.Bot, chatID, w, text, htmlOpts, keyboard([]telebot.InlineButton{changeTaskBtn(m)}))
+	if errors.Is(err, errOutdated) {
+		return nil // игру закончили или начали голосование, пока ждали
+	}
 	if err != nil {
 		return err
 	}
+	answer("")
 	if msg != nil && !rh.GameManager.SetTaskMsgID(chatID, msg.ID) {
 		_, _ = rh.Bot.EditReplyMarkup(msg, &telebot.ReplyMarkup{})
 	}
+
+	// Дальше только уборка старых сообщений, кнопка под новым заданием уже должна работать
+	rh.sending.CompareAndDelete(chatID, sending)
+	if staleButton {
+		_, _ = rh.Bot.EditReplyMarkup(c.Message(), empty)
+	}
 	return nil
+}
+
+func taskDelayedText(m *i18n.Messages, wait time.Duration) string {
+	return fmt.Sprintf(m.TaskDelayed, max(1, int(math.Ceil(wait.Seconds()))))
 }

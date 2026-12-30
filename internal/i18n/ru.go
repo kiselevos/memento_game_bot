@@ -37,6 +37,8 @@ var ru = Messages{
 
 	ChangeTaskLate: `Эта кнопка уже не действует. Новое задание: /newround`,
 
+	TaskDelayed: `⏳ Telegram просит подождать. Задание придёт само примерно через %d сек.`,
+
 	FinishVoteFirst: `🗳 Сначала заверши голосование, потом начнём новый раунд.`,
 
 	FinishGameMessage: `🎉 Спасибо за игру!

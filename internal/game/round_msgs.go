@@ -102,6 +102,15 @@ func (gm *GameManager) TakeLastPhotoMsg(chatID int64) (msg PhotoMsg) {
 	return msg
 }
 
+// IsTaskIn - игра всё ещё в этом состоянии и с этим заданием
+func (gm *GameManager) IsTaskIn(chatID int64, state State, task string) (ok bool) {
+	_ = gm.DoWithSession(chatID, func(s *GameSession) error {
+		ok = s.FSM.Current() == state && s.CarrentTask.Text == task
+		return nil
+	})
+	return ok
+}
+
 // CurrentTaskText - задание текущего раунда
 func (gm *GameManager) CurrentTaskText(chatID int64) (text string) {
 	_ = gm.DoWithSession(chatID, func(s *GameSession) error {
